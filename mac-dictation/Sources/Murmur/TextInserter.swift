@@ -1,0 +1,45 @@
+import AppKit
+import ApplicationServices
+
+/// Puts text into the frontmost app by placing it on the clipboard and sending ⌘V.
+enum TextInserter {
+    static var hasAccessibility: Bool { AXIsProcessTrusted() }
+
+    static func requestAccessibility() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    static func copy(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+    }
+
+    /// Returns true if the text was pasted, false if it was only copied to the clipboard.
+    @discardableResult
+    static func insert(_ text: String, autoPaste: Bool, restoreClipboard: Bool) -> Bool {
+        let pb = NSPasteboard.general
+        let previous = pb.string(forType: .string)
+        copy(text)
+
+        guard autoPaste, hasAccessibility else { return false }
+
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let vKey: CGKeyCode = 9 // kVK_ANSI_V
+        let down = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: false)
+        down?.flags = .maskCommand
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+
+        if restoreClipboard, let previous {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                // Only restore if nothing else touched the clipboard meanwhile.
+                if pb.string(forType: .string) == text { copy(previous) }
+            }
+        }
+        return true
+    }
+}
