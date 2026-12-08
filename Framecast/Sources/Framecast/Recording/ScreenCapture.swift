@@ -15,7 +15,7 @@ enum CaptureSource: Identifiable, Hashable {
         }
     }
 
-    var title: String {
+    @MainActor var title: String {
         switch self {
         case .display(let d):
             let name = NSScreen.screens.first(where: { $0.displayID == d.displayID })?.localizedName

@@ -51,7 +51,10 @@ final class RecordingPanels {
         switch phase {
         case .countdown(let n):
             hideMainWindows()
-            showCountdown(n)
+            if n > 0 { showCountdown(n) } else { closeCountdown() }
+        case .starting:
+            hideMainWindows()
+            closeCountdown()
         case .recording, .paused:
             closeCountdown()
             showControlBar()

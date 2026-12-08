@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import ScreenCaptureKit
 import AppKit
+import Combine
 
 struct RecordingOptions {
     var source: CaptureSource
@@ -20,6 +21,7 @@ final class RecordingEngine: ObservableObject {
     enum Phase: Equatable {
         case idle
         case countdown(Int)
+        case starting
         case recording
         case paused
         case finishing
@@ -64,6 +66,8 @@ final class RecordingEngine: ObservableObject {
             return
         }
         self.options = options
+        // Leave .idle immediately so a second Start can't launch another capture.
+        phase = .countdown(max(options.countdown, 0))
         countdownTask = Task { [weak self] in
             guard let self else { return }
             var n = options.countdown
@@ -73,6 +77,7 @@ final class RecordingEngine: ObservableObject {
                 if Task.isCancelled { self.phase = .idle; return }
                 n -= 1
             }
+            self.phase = .starting
             await self.beginCapture(options)
         }
     }

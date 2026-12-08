@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import AppKit
+import Combine
 
 /// Keeps track of recordings saved in ~/Movies/Framecast.
 @MainActor

@@ -54,7 +54,9 @@ final class FrameRenderer {
         let m = min(W, H)
         let full = CGRect(origin: .zero, size: canvas)
 
-        let hasCamera = scene.info.hasCamera && camera != nil
+        // Layout depends on whether the project has a camera, not on whether this frame has one,
+        // so a missing camera frame doesn't make the screen jump.
+        let hasCamera = scene.info.hasCamera && scene.cameraTrackID != nil
         let geo = SceneGeometry.animatedLayout(
             at: t, edit: edit, canvas: canvas, screenAspect: scene.info.screenAspect,
             cameraAspect: scene.cameraAspect, hasCamera: hasCamera)

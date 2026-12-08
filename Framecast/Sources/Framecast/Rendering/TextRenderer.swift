@@ -55,7 +55,7 @@ final class TextRenderer {
             ctx.setShadow(offset: CGSize(width: 0, height: -fontSize * 0.04), blur: fontSize * 0.2,
                           color: CGColor(gray: 0, alpha: 0.6))
         case .pill:
-            let r = min(bounds.height / 2, fontSize * 0.9)
+            let r = min(min(bounds.width, bounds.height) / 2, fontSize * 0.9)
             ctx.addPath(CGPath(roundedRect: bounds, cornerWidth: r, cornerHeight: r, transform: nil))
             ctx.setFillColor(overlay.backgroundColor.cgColor)
             ctx.fillPath()

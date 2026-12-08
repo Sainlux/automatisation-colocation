@@ -72,6 +72,8 @@ struct MenuBarContent: View {
             Button("Discard") { engine.discard() }
         case .countdown:
             Button("Cancel Countdown") { engine.cancelCountdown() }
+        case .starting:
+            Text("Starting…")
         case .finishing:
             Text("Saving…")
         case .idle:
