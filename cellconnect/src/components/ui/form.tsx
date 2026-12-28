@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 /* text-base sur mobile : iOS ne zoome pas sur un champ ≥ 16 px. */
 const field =
-  "w-full rounded-xl border border-input-border bg-card px-3 py-2 text-base text-fg placeholder:text-muted focus:border-ring focus-visible:outline-2 focus-visible:outline-ring aria-[invalid=true]:border-danger disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg sm:text-sm";
+  "w-full rounded-xl border border-input-border bg-card px-3 py-2 text-base text-fg placeholder:text-muted focus:border-ring focus-visible:outline-2 focus-visible:outline-ring aria-[invalid=true]:border-danger disabled:border-border disabled:bg-disabled-bg disabled:text-disabled-fg pointer-fine:sm:text-sm";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
   <input ref={ref} className={cn(field, "h-11 sm:h-10", className)} {...p} />
@@ -60,7 +60,7 @@ export function Field({ label, htmlFor, hint, error, children, className }: { la
       <Label htmlFor={htmlFor}>{label}</Label>
       {control}
       {error ? (
-        <p id={msgId} className="mt-1 flex items-start gap-1 text-xs text-danger">
+        <p id={msgId} className="mt-1 flex items-start gap-1 text-sm text-danger">
           <TriangleAlert className="mt-px h-4 w-4 shrink-0" aria-hidden />
           <span>
             <span className="sr-only">Erreur : </span>

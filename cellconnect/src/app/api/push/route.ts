@@ -10,8 +10,22 @@ export const GET = api(async ({ ctx }) => {
   return { available: env.push.configured, publicKey: env.push.publicKey ?? null, devices: subs.length };
 });
 
+/** Services push des navigateurs (Chrome/Edge, Firefox, Safari, Windows) : aucun autre hôte n'est appelé par le serveur. */
+const PUSH_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "push.apple.com", "notify.windows.com"];
+
+function knownPushHost(u: string) {
+  let url: URL;
+  try {
+    url = new URL(u);
+  } catch {
+    return false; // Zod 4 exécute ce contrôle même si .url() a échoué.
+  }
+  if (url.protocol !== "https:") return false;
+  return PUSH_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
+}
+
 const subSchema = z.object({
-  endpoint: z.string().url().max(1000).refine((u) => u.startsWith("https://"), "Point de terminaison https requis"),
+  endpoint: z.string().url().max(1000).refine(knownPushHost, "Service de notifications non reconnu"),
   keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }),
 });
 

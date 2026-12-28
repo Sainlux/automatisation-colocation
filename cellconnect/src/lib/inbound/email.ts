@@ -2,12 +2,12 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import type { Store } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
-import type { IncomingItem } from "@/lib/agents/orchestrator";
+import { runExtractionJob, type IncomingItem } from "@/lib/agents/orchestrator";
 import { env } from "@/lib/env";
 import { audit, log } from "@/lib/audit";
 import { safeEqual } from "@/lib/auth/crypto";
 import { detectFileType } from "@/lib/storage";
-import { analyse, ctxForUser, inboundAllowed, ingest } from "./common";
+import { ctxForUser, inboundAllowed, ingest } from "./common";
 
 /**
  * Réception par e-mail : chaque utilisateur a une adresse personnelle signée,
@@ -173,7 +173,7 @@ export async function handleInboundEmail(store: Store, mailer: ChannelSender, ma
     // Réponse par e-mail à l'adresse du COMPTE (jamais à l'expéditeur, qui pourrait être usurpé).
     // La notification (app + e-mail) est envoyée par l'analyse elle-même, y compris si le worker la reprend.
     finish: async () => {
-      await analyse(store, r.jobId, mailer);
+      await runExtractionJob(store, r.jobId, { mailer });
     },
   };
 }

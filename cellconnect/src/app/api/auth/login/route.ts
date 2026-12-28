@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { api, body, sharedRateLimit } from "@/lib/http/api";
+import { api, body, clientIp, sharedRateLimit } from "@/lib/http/api";
 import { env } from "@/lib/env";
 import { getStore } from "@/lib/db";
 import { AppError, unauthorized } from "@/lib/errors";
@@ -12,23 +12,27 @@ const schema = z.object({
   password: z.string().min(1, "Saisissez votre mot de passe.").max(200),
 });
 
-/** Seconde limite, par compte visé : 5 essais par 15 minutes (en plus de la limite par IP). */
-const LOGIN_TRIES_PER_EMAIL = 5;
-const LOGIN_WINDOW_MINUTES = 15;
-
-async function checkLoginBudget(email: string) {
-  if (!(await sharedRateLimit(`login:${email}`, LOGIN_TRIES_PER_EMAIL, LOGIN_WINDOW_MINUTES * 60))) {
-    throw new AppError(429, "rate_limited", "Trop de tentatives pour ce compte. Patientez un quart d'heure, puis réessayez.");
+/**
+ * Limites par compte visé, en plus de la limite par IP de api() :
+ *  - 5 essais par 15 minutes pour un couple compte + IP ;
+ *  - 50 essais par heure pour le compte, toutes IP confondues.
+ * Un attaquant depuis une IP ne bloque donc pas la vraie personne depuis son téléphone.
+ */
+async function checkLoginBudget(email: string, ip: string) {
+  const ok = (await sharedRateLimit(`login:${email}:${ip}`, 5, 15 * 60)) && (await sharedRateLimit(`login:${email}`, 50, 3600));
+  if (!ok) {
+    throw new AppError(429, "rate_limited", "Trop de tentatives pour ce compte. Patientez un quart d'heure, puis réessayez, ou utilisez « Mot de passe oublié ».");
   }
 }
 
 export const POST = api(
   async ({ req }) => {
     const { email, password } = await body(req, schema);
-    await checkLoginBudget(email);
+    await checkLoginBudget(email, clientIp(req));
     const store = getStore();
     if (env.dataBackend === "supabase") {
       const { data, error } = await (await supabaseServer()).auth.signInWithPassword({ email, password });
+      if (error?.code === "email_not_confirmed") throw unauthorized("Ouvrez d'abord le lien de confirmation reçu par e-mail (pensez aux indésirables).");
       if (error || !data.user) throw unauthorized("E-mail ou mot de passe incorrect.");
       await audit(store, { orgId: null, actorId: data.user.id, action: "auth.login", entityType: "profile", entityId: data.user.id });
       return { ok: true };

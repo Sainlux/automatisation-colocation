@@ -117,6 +117,7 @@ export async function updateGroupMember(ctx: Ctx, groupId: string, memberId: str
   await assertCanManageGroup(ctx, g);
   const m = await ctx.store.get("group_members", memberId);
   if (!m || m.group_id !== g.id) throw notFound("Membre introuvable.");
+  if (role !== "leader") await assertAnotherLeader(ctx, m);
   return ctx.store.update("group_members", m.id, { role });
 }
 
@@ -125,8 +126,18 @@ export async function removeGroupMember(ctx: Ctx, groupId: string, memberId: str
   const m = await ctx.store.get("group_members", memberId);
   if (!m || m.group_id !== g.id) throw notFound("Membre introuvable.");
   if (m.user_id !== ctx.userId) await assertCanManageGroup(ctx, g); // on peut toujours quitter un groupe
+  await assertAnotherLeader(ctx, m);
   await ctx.store.delete("group_members", m.id);
   await audit(ctx.store, { orgId: ctx.orgId, actorId: ctx.userId, action: "group.member_removed", entityType: "group", entityId: g.id, metadata: { userId: m.user_id } });
+}
+
+/** Un groupe garde toujours au moins un responsable pour le gérer. */
+async function assertAnotherLeader(ctx: Ctx, m: { id: string; group_id: string; role: GroupRole }) {
+  if (m.role !== "leader") return;
+  const leaders = await ctx.store.select("group_members", { where: [["group_id", "eq", m.group_id], ["role", "eq", "leader"]] });
+  if (!leaders.some((l) => l.id !== m.id)) {
+    throw badRequest("Le groupe doit garder au moins un responsable : nommez d'abord un autre responsable.");
+  }
 }
 
 // --- Organisation -----------------------------------------------------------

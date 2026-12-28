@@ -4,7 +4,7 @@ import { UniqueViolationError, type Filter } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
 import type { CalendarConflict, EventRow, ParticipantStatus } from "@/lib/types";
 import type { ReadyDraft } from "@/lib/schemas/draft";
-import { zonedToUtc, formatRangeFr } from "@/lib/time";
+import { DEFAULT_TZ, zonedToUtc, formatRangeFr } from "@/lib/time";
 import { expandOccurrences, findInternalOverlaps, findOverlaps, type Occurrence, type OccurrenceException, type Overlap } from "./conflict-engine";
 import { notify } from "./notification-agent";
 
@@ -160,6 +160,8 @@ async function detectLoaded(
   buffer: number,
   now: Date,
   opts: { notify?: boolean },
+  /** Fuseau du destinataire, pour le texte de la notification. */
+  tz = DEFAULT_TZ,
 ): Promise<CalendarConflict[]> {
   const from = now.getTime() - WINDOW_PAST_MS;
   // Horizon de 90 jours pour une série ; un événement ponctuel plus lointain est
@@ -249,6 +251,10 @@ async function detectLoaded(
       const otherId = first.event_a_id === eventId ? first.event_b_id : first.event_a_id;
       const detail = first.kind === "travel_buffer" ? "temps de déplacement insuffisant" : `${first.overlap_minutes} min`;
       const more = list.length > 1 ? ` ${list.length} dates concernées.` : "";
+      // Plage réellement commune ; sans chevauchement (temps de déplacement), la date de l'événement.
+      const start = Math.max(Date.parse(first.occurrence_a_start), Date.parse(first.occurrence_b_start));
+      const end = Math.min(Date.parse(first.occurrence_a_end), Date.parse(first.occurrence_b_end));
+      const range = start < end ? { start: new Date(start).toISOString(), end: new Date(end).toISOString() } : { start: first.occurrence_a_start, end: first.occurrence_a_end };
       await notify(
         store,
         {
@@ -256,7 +262,7 @@ async function detectLoaded(
           orgId: event.organization_id,
           type: "conflict_detected",
           title: "Conflit d'agenda détecté",
-          body: `« ${event.title} » chevauche « ${titles.get(otherId) ?? "un autre événement"} » (${detail}) le ${formatRangeFr(first.occurrence_a_start, first.occurrence_a_end, event.timezone)}.${more}`,
+          body: `« ${event.title} » chevauche « ${titles.get(otherId) ?? "un autre événement"} » (${detail}) le ${formatRangeFr(range.start, range.end, tz)}.${more}`,
           data: { conflictId: first.id, count: list.length },
           // Une notification par paire et par détection : le premier conflit créé distingue une
           // nouvelle détection (événement déplacé) d'un nouveau passage sur les mêmes dates.
@@ -290,7 +296,7 @@ export async function detectForUserEvent(
   const mine = await activeEventsForUser(store, userId, raw.organization_id);
   const self = mine.find((e) => e.id === eventId);
   const others = mine.filter((e) => e.id !== eventId);
-  return detectLoaded(store, mailer, userId, self ?? raw, Boolean(self), others, profile?.travel_buffer_minutes ?? 0, now, opts);
+  return detectLoaded(store, mailer, userId, self ?? raw, Boolean(self), others, profile?.travel_buffer_minutes ?? 0, now, opts, profile?.timezone);
 }
 
 /**
@@ -312,7 +318,7 @@ export async function detectForUserEvents(store: Store, mailer: ChannelSender, u
     const event = self ?? inactiveById.get(id);
     if (!event) continue;
     const others = mine.filter((e) => e.id !== id && e.organization_id === event.organization_id);
-    created.push(...(await detectLoaded(store, mailer, userId, event, Boolean(self), others, buffer, now, opts)));
+    created.push(...(await detectLoaded(store, mailer, userId, event, Boolean(self), others, buffer, now, opts, profile?.timezone)));
   }
   return created;
 }

@@ -139,7 +139,7 @@ async function scheduleParticipants(store: Store, events: EventRow[], now: Date)
   const rows: ReminderInsert[] = [];
   for (const p of participants) {
     const event = byId.get(p.event_id);
-    if (event) rows.push(...buildReminderRows(event, p.user_id, offsetsOf.get(p.user_id) ?? DEFAULT_REMINDER_OFFSETS, now, keys));
+    if (event) rows.push(...buildReminderRows(event, p.user_id, p.reminder_offsets ?? offsetsOf.get(p.user_id) ?? DEFAULT_REMINDER_OFFSETS, now, keys));
   }
   return insertReminders(store, rows);
 }
@@ -168,9 +168,10 @@ export async function extendRecurringReminders(store: Store, now: Date) {
 /**
  * Applique de nouveaux délais personnels à toutes les participations futures
  * d'un utilisateur : anciens rappels annulés, nouveaux rappels programmés.
+ * Les participations qui ont leur propre choix de rappels ne changent pas.
  */
 export async function rescheduleUserReminders(store: Store, userId: string, offsets: number[], now: Date) {
-  const parts = await store.select("event_participants", { where: [["user_id", "eq", userId], ["status", "in", ACTIVE_STATUSES]] });
+  const parts = (await store.select("event_participants", { where: [["user_id", "eq", userId], ["status", "in", ACTIVE_STATUSES]] })).filter((p) => p.reminder_offsets == null);
   if (parts.length === 0) return 0;
   const events = (await store.select("events", { where: [["id", "in", parts.map((p) => p.event_id)], ["status", "neq", "cancelled"]] })).filter((e) =>
     e.recurrence_rule ? !e.recurrence_until || Date.parse(e.recurrence_until) >= now.getTime() : Date.parse(e.ends_at) >= now.getTime(),
@@ -206,13 +207,13 @@ export async function processDueReminders(store: Store, sender: ChannelSender, n
   const eventIds = [...new Set(due.map((r) => r.event_id))];
   const userIds = [...new Set(due.map((r) => r.user_id))];
   const [events, participants] = await Promise.all([
-    store.select("events", { where: [["id", "in", eventIds]] }),
+    store.select("events", { where: [["id", "in", eventIds]] }).then((rows) => withExceptions(store, rows)),
     store.select("event_participants", { where: [["event_id", "in", eventIds], ["user_id", "in", userIds]] }),
   ]);
   const eventById = new Map(events.map((e) => [e.id, e]));
   const partOf = new Map(participants.map((p) => [`${p.event_id}:${p.user_id}`, p]));
 
-  const toSend: { r: Reminder; event: EventRow }[] = [];
+  const toSend: { r: Reminder; event: EventWithExceptions }[] = [];
   for (const r of latest.values()) {
     const event = eventById.get(r.event_id);
     const participant = partOf.get(`${r.event_id}:${r.user_id}`);
@@ -228,7 +229,9 @@ export async function processDueReminders(store: Store, sender: ChannelSender, n
   let sent = 0;
   for (const { r, event } of toSend) {
     try {
-      const end = new Date(Date.parse(r.occurrence_start) + (Date.parse(event.ends_at) - Date.parse(event.starts_at))).toISOString();
+      // Séance déplacée : sa propre heure de fin ; sinon la durée de la série.
+      const moved = Object.values(event.exceptions ?? {}).find((x) => x.start && Date.parse(x.start) === Date.parse(r.occurrence_start));
+      const end = moved?.end ?? new Date(Date.parse(r.occurrence_start) + (Date.parse(event.ends_at) - Date.parse(event.starts_at))).toISOString();
       await notify(
         store,
         {

@@ -41,7 +41,7 @@ export function ActionBar({
     >
       {leading && <div className="flex shrink-0 items-center">{leading}</div>}
       {/* Toujours rendue : une région live insérée en même temps que son texte n'est pas annoncée. */}
-      <div aria-live="polite" className={cn("min-w-0 flex-1 text-xs", tone === "danger" ? "font-medium text-danger" : "text-muted")}>
+      <div aria-live="polite" className={cn("min-w-0 flex-1 text-sm", tone === "danger" ? "font-medium text-danger" : "text-muted")}>
         {status}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>

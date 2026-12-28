@@ -118,8 +118,8 @@
   --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
   /* Échelle typographique (taille / interligne). */
-  --text-xs: 0.8125rem; /* 13 */
-  --text-xs--line-height: 1.125rem; /* 18 */
+  --text-xs: 0.875rem; /* 14 : plancher de lecture pour un public âgé */
+  --text-xs--line-height: 1.25rem; /* 20 */
   --text-sm: 0.9375rem; /* 15 */
   --text-sm--line-height: 1.375rem; /* 22 */
   --text-base: 1rem; /* 16 */
@@ -172,6 +172,34 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+}
+
+/* Pas de délai ni de zoom au double appui sur ce qui se touche. */
+button,
+a,
+summary,
+label,
+[role="button"],
+.fc .fc-button {
+  touch-action: manipulation;
+}
+
+/* Une fenêtre ouverte : la page derrière ne défile pas. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/*
+ * Écran tactile : le clavier est ouvert, la barre d'onglets s'efface pour laisser voir le champ.
+ * « body:has(#bottom-nav) » en tête : sans lui, la règle qui réserve la hauteur de la barre (plus spécifique) l'emporterait.
+ */
+@media (max-width: 1023px) and (pointer: coarse) {
+  body:has(#bottom-nav):has(:is(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="file"]), textarea, select, [contenteditable="true"]):focus) {
+    --bottom-nav-h: 0px;
+  }
+  body:has(#bottom-nav):has(:is(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="file"]), textarea, select, [contenteditable="true"]):focus) #bottom-nav {
+    display: none;
+  }
 }
 
 body {
@@ -234,6 +262,13 @@ li {
 }
 .fc .fc-button {
   border-radius: 0.75rem;
+}
+/* Tactile : pas de survol « collé » après un appui. */
+@media (hover: none) {
+  .fc {
+    --fc-button-hover-bg-color: var(--fc-button-bg-color);
+    --fc-button-hover-border-color: var(--fc-button-border-color);
+  }
 }
 .fc .fc-button-primary:not(:disabled).fc-button-active {
   color: var(--primary-fg);
@@ -302,6 +337,13 @@ li {
   outline-offset: 2px;
 }
 @media (max-width: 640px) {
+  .fc {
+    font-size: 1rem;
+  }
+  /* Vue Mois sur téléphone : le titre seul, l'heure est dans la fiche. */
+  .fc-dayGridMonth-view .fc-event-time {
+    display: none;
+  }
   /* Titre sur toute la largeur, puis les boutons sur une ligne. */
   .fc .fc-toolbar.fc-header-toolbar {
     flex-wrap: wrap;
@@ -325,7 +367,7 @@ li {
    */
   .fc .fc-list-event-time {
     width: 4.5rem;
-    white-space: normal;
+    white-space: nowrap;
   }
   .fc .fc-list-event-graphic {
     width: 1.75rem;

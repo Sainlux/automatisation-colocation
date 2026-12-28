@@ -30,6 +30,9 @@ export function retentionPolicy(): RetentionPolicy {
   };
 }
 
+/** Une notification jamais lue n'est plus utile au bout d'un an. */
+const UNREAD_NOTIFICATION_DAYS = 365;
+
 const before = (now: Date, days: number) => new Date(now.getTime() - days * 86400000).toISOString();
 const chunks = <T,>(a: T[], n = 200) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
@@ -49,14 +52,17 @@ export async function purgeExpiredData(store: Store, now: Date, policy = retenti
   }
   report.extractions = jobs.length;
 
-  // Notifications lues anciennes (+ livraisons).
-  const notes = await store.select("notifications", { where: [["created_at", "lt", before(now, policy.notificationDays)]] });
-  const readNotes = notes.filter((n) => n.read_at);
-  for (const ids of chunks(readNotes.map((n) => n.id))) {
+  // Notifications lues anciennes, et non lues de plus d'un an (+ livraisons).
+  const [readNotes, unreadNotes] = await Promise.all([
+    store.select("notifications", { where: [["read_at", "not_is", null], ["created_at", "lt", before(now, policy.notificationDays)]] }),
+    store.select("notifications", { where: [["read_at", "is", null], ["created_at", "lt", before(now, UNREAD_NOTIFICATION_DAYS)]] }),
+  ]);
+  const noteIds = [...readNotes, ...unreadNotes].map((n) => n.id);
+  for (const ids of chunks(noteIds)) {
     await store.deleteWhere("notification_deliveries", [["notification_id", "in", ids]]);
     await store.deleteWhere("notifications", [["id", "in", ids]]);
   }
-  report.notifications = readNotes.length;
+  report.notifications = noteIds.length;
 
   // Conflits clos.
   const conflicts = await store.select("calendar_conflicts", { where: [["status", "in", ["resolved", "dismissed"]], ["detected_at", "lt", before(now, policy.closedConflictDays)]] });

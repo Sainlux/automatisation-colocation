@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState, type Ref } from "react";
-import { ChevronRight, CircleCheck, RotateCw, Smartphone, TriangleAlert, Users } from "lucide-react";
+import { ChevronRight, CircleCheck, MessageCircle, RotateCw, Smartphone, TriangleAlert, Users } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/client/api";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DateTile } from "@/components/app/date-tile";
+import { canLead, useMe } from "@/components/app/session";
 import { fmtShortDate, frTypo, plural } from "@/components/app/format";
 import { cn } from "@/lib/utils";
 import { describe, isValidDate, timeLabel, type Draft, type GroupOption, type Summary } from "./draft-utils";
@@ -27,8 +28,16 @@ export function DonePanel({
   commonTitle: string | null;
   onRetry: (keys: string[]) => void;
 }) {
+  const { me } = useMe();
   const byKey = new Map(drafts.map((d) => [d.key, d]));
   const n = summary.created.length;
+  // Partage par le lien officiel wa.me : WhatsApp s'ouvre avec le texte, la personne choisit à qui l'envoyer.
+  const shareText = summary.created
+    .map((c) => {
+      const d = byKey.get(c.key);
+      return d && isValidDate(d.date) ? `• ${fmtShortDate(d.date)}, ${timeLabel(d)} – ${c.title}` : `• ${c.title}`;
+    })
+    .join("\n");
   const allFailed = n === 0 && summary.failures.length > 0;
   const headline =
     n > 0
@@ -134,6 +143,24 @@ export function DonePanel({
           {[...byGroup].map(([groupId, eventIds]) => (
             <InviteGroup key={groupId} groupId={groupId} name={groups.find((g) => g.id === groupId)?.name ?? null} eventIds={eventIds} />
           ))}
+          {n > 0 && (
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "outline", className: "w-full sm:w-auto" })}
+            >
+              <MessageCircle className="h-4 w-4" aria-hidden /> Partager ces dates sur WhatsApp<span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          )}
+          {n > 0 && canLead(me.role) && groups.length === 0 && (
+            <div>
+              <Link href="/groupes" className={buttonVariants({ variant: "secondary", className: "w-full sm:w-auto" })}>
+                <Users className="h-4 w-4" aria-hidden /> Réunir ma cellule
+              </Link>
+              <p className="mt-1 text-sm text-muted">Créez le groupe de votre cellule pour inviter tout le monde à ces dates en un geste.</p>
+            </div>
+          )}
           {n > 0 && (
             <div>
               <a

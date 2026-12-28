@@ -601,7 +601,7 @@ export default function ReviewPage({ params }: { params: Promise<{ jobId: string
               </Button>
             ) : blocking.length > 0 ? (
               <Button onClick={showNextBlocking}>
-                Date à corriger ({blocking.length})<span className="sr-only">, voir la suivante ({blocking.length})</span>
+                Dates à confirmer ({blocking.length})<span className="sr-only">, voir la suivante ({blocking.length})</span>
               </Button>
             ) : (
               <Button onClick={() => void checkConflicts()} loading={busy}>
@@ -641,7 +641,7 @@ export default function ReviewPage({ params }: { params: Promise<{ jobId: string
           <ActionBar
             leading={
               <Button variant="ghost" onClick={() => goTo(conflicts.length ? "conflicts" : "edit")} disabled={busy}>
-                <Pencil className="h-4 w-4" aria-hidden /> <span className="sr-only sm:not-sr-only">Modifier</span>
+                <Pencil className="h-4 w-4" aria-hidden /> <span>Modifier</span>
               </Button>
             }
             status={busy ? "Enregistrement…" : actionError ? "Rien n'a été enregistré." : undefined}
@@ -889,7 +889,7 @@ function ConflictsPhase({
       <ActionBar
         leading={
           <Button variant="ghost" onClick={onBack}>
-            <ChevronLeft className="h-4 w-4" aria-hidden /> <span className="sr-only sm:not-sr-only">Retour</span>
+            <ChevronLeft className="h-4 w-4" aria-hidden /> <span>Retour</span>
           </Button>
         }
         status={missing.length > 0 ? `${plural(missing.length, "choix à faire", "choix à faire")}` : "Tous les choix sont faits"}

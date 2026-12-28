@@ -253,7 +253,7 @@ export default function EventPage({ params, searchParams }: { params: Promise<{ 
               </Badge>
             )}
             {data.group && (
-              <Badge>
+              <Badge className="whitespace-normal text-left">
                 <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: data.group.color }} /> {data.group.name}
               </Badge>
             )}

@@ -335,6 +335,12 @@ function Capture() {
                   <ClipboardPaste className="h-5 w-5" aria-hidden /> Coller le message copié
                 </Button>
               )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Button type="button" variant="ghost" size="sm" className="-ml-3" onClick={fillExample}>
+                  <Sparkles className="h-4 w-4 text-warm" aria-hidden /> Essayer avec un exemple
+                </Button>
+                {demo && <p className="text-xs text-muted">Message d&apos;exemple. Rien n&apos;est enregistré avant votre validation finale.</p>}
+              </div>
               <Field label="Texte du message" htmlFor="paste" hint={pasteHint ?? countHint}>
                 <Textarea
                   ref={textRef}
@@ -354,12 +360,6 @@ function Capture() {
                   placeholder={"Ex. Formation Cellules « Zoom »\n1. Lundi 16 novembre 20h30 - 22h"}
                 />
               </Field>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Button type="button" variant="ghost" size="sm" className="-ml-3" onClick={fillExample}>
-                  <Sparkles className="h-4 w-4 text-warm" aria-hidden /> Essayer avec un exemple
-                </Button>
-                {demo && <p className="text-xs text-muted">Message d&apos;exemple. Rien n&apos;est enregistré avant votre validation finale.</p>}
-              </div>
               <Disclosure summary="Comment copier un message WhatsApp ?">
                 <ol className="list-decimal space-y-1 pl-5">
                   <li>Dans WhatsApp, appuyez longuement sur le message.</li>
@@ -487,11 +487,14 @@ function Capture() {
         </CardContent>
       </Card>
 
-      <ActionBar status={status} tone={error && !busy ? "danger" : "default"}>
-        <Button size="lg" onClick={analyze} loading={Boolean(busy)} disabled={!ready} className="min-w-36">
-          Trouver les dates
-        </Button>
-      </ActionBar>
+      {/* Champ de texte vide : pas de bouton grisé muet, la barre apparaît dès qu'il y a quelque chose à lire. */}
+      {(mode !== "text" || text.trim()) && (
+        <ActionBar status={status} tone={error && !busy ? "danger" : "default"}>
+          <Button size="lg" onClick={analyze} loading={Boolean(busy)} disabled={!ready} className="min-w-36">
+            Trouver les dates
+          </Button>
+        </ActionBar>
+      )}
 
       <p className="text-center text-sm text-muted">
         Pas de message à importer ?{" "}

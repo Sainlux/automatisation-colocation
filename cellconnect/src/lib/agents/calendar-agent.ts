@@ -37,7 +37,11 @@ function toInstants(date: string, startTime: string, endTime: string, tz: string
     end = zonedToUtc(next, endTime, tz).iso;
     // Fin reportée au lendemain : au-delà de 12 h, il s'agit presque toujours d'une heure de fin
     // saisie avant le début (et non d'une soirée qui déborde). Une longue journée (8 h – 21 h) reste acceptée.
-    if (Date.parse(end) - Date.parse(start) > 12 * 3600000) throw badRequest("La fin est avant le début : vérifiez les heures.");
+    if (Date.parse(end) - Date.parse(start) > 12 * 3600000) {
+      // Heures identiques (00:00 → 00:00) : bloc de 24 h voulu, souvent un week-end ou une retraite.
+      if (endTime === startTime) throw badRequest("Un événement qui passe minuit ne peut pas durer plus de 12 h. Pour un week-end ou une retraite, créez une date par jour.");
+      throw badRequest("La fin est avant le début : vérifiez les heures.");
+    }
   }
   return { start, end };
 }
@@ -395,8 +399,8 @@ export async function respondToEvent(ctx: Ctx, eventId: string, status: Extract<
     await cancelReminders(ctx.store, event.id, ctx.userId);
     await closeConflictsForEvent(ctx.store, event.id, ctx.now(), ctx.userId);
   } else {
-    const profile = await ctx.store.get("profiles", ctx.userId);
-    await scheduleForParticipant(ctx.store, event, ctx.userId, profile?.reminder_offsets ?? DEFAULT_REMINDER_OFFSETS, ctx.now());
+    const profile = p.reminder_offsets == null ? await ctx.store.get("profiles", ctx.userId) : null;
+    await scheduleForParticipant(ctx.store, event, ctx.userId, p.reminder_offsets ?? profile?.reminder_offsets ?? DEFAULT_REMINDER_OFFSETS, ctx.now());
     await detectForUserEvent(ctx.store, ctx.mailer, ctx.userId, event.id, ctx.now());
   }
   await logChange(ctx, event, "participant_responded", { status: me?.status ?? null }, { status });
@@ -562,6 +566,9 @@ export async function getEventDetails(ctx: Ctx, eventId: string, occurrence?: st
   const changes = await ctx.store.select("event_changes", { where: [["event_id", "eq", event.id]], order: [{ column: "created_at", ascending: false }], limit: 20 });
   const reminders = await ctx.store.select("reminders", { where: [["event_id", "eq", event.id], ["user_id", "eq", ctx.userId], ["status", "eq", "scheduled"]] });
   const me = parts.find((p) => p.user_id === ctx.userId) ?? null;
+  // « Mes rappels » : ceux de la prochaine date seulement (une série en compte un par jour).
+  const nowIso = ctx.now().toISOString();
+  const next = reminders.map((r) => r.occurrence_start).filter((o) => o >= nowIso).sort()[0];
   return {
     event,
     group: group ? { id: group.id, name: group.name, color: group.color } : null,
@@ -574,7 +581,7 @@ export async function getEventDetails(ctx: Ctx, eventId: string, occurrence?: st
     me,
     canEdit: await canEditEvent(ctx, event),
     changes,
-    reminders: reminders.sort((a, b) => a.remind_at.localeCompare(b.remind_at)).slice(0, 10),
+    reminders: reminders.filter((r) => r.occurrence_start === next).sort((a, b) => a.remind_at.localeCompare(b.remind_at)),
     defaultWithdrawMessage: defaultWithdrawMessage(event),
     occurrence: occurrence ? await occurrenceDetails(ctx, event, occurrence) : null,
   };

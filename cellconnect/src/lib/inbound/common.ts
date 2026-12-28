@@ -5,7 +5,7 @@ import { smtpSender, type ChannelSender } from "@/lib/channels/email";
 import type { ExtractionJob } from "@/lib/types";
 import { env } from "@/lib/env";
 import { log } from "@/lib/audit";
-import { runExtractionJob, startExtraction, type ExtractionSource, type IncomingItem } from "@/lib/agents/orchestrator";
+import { startExtraction, type ExtractionSource, type IncomingItem } from "@/lib/agents/orchestrator";
 import { notify } from "@/lib/agents/notification-agent";
 import { sharedRateLimit } from "@/lib/http/api";
 import { AppError } from "@/lib/errors";
@@ -68,15 +68,6 @@ export async function outcomeOf(store: Store, job: ExtractionJob | null, jobId: 
   if (job.status === "pending" || job.status === "processing") return { status: "pending", count: 0, error: null, url };
   const rows = await store.select("extracted_events", { where: [["job_id", "eq", jobId]] });
   return { status: rows.length ? "ready" : "none", count: rows.length, error: null, url };
-}
-
-/**
- * Lance l'analyse (texte lu sans IA d'abord) et résume le résultat.
- * La réponse au canal d'origine est envoyée par runExtractionJob (notifyInboundOutcome).
- */
-export async function analyse(store: Store, jobId: string, mailer: ChannelSender = smtpSender): Promise<AnalysisOutcome> {
-  const job = await runExtractionJob(store, jobId, { mailer });
-  return outcomeOf(store, job, jobId);
 }
 
 export function outcomeText(o: AnalysisOutcome): string {

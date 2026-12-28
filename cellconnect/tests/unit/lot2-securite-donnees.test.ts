@@ -227,10 +227,9 @@ describe("DELETE /api/events/:id : message d'annulation borné", () => {
     return { store, e, call };
   }
 
-  it("message de 1001 caractères (corps JSON ou ?message=) : 400, événement non annulé", async () => {
+  it("message de 1001 caractères dans le corps JSON : 400, événement non annulé", async () => {
     const { store, e, call } = await setup();
     expect((await call("", { message: "a".repeat(1001) })).status).toBe(400);
-    expect((await call(`&message=${"a".repeat(1001)}`)).status).toBe(400);
     expect((await store.get("events", e.id))?.status).not.toBe("cancelled");
   });
 

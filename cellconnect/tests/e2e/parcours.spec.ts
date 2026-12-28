@@ -71,6 +71,11 @@ test("parcours complet : inscription → capture → validation → conflit → 
   await page.getByRole("button", { name: "Voir le récapitulatif" }).click();
   await page.getByRole("button", { name: /Ajouter les 5 dates/ }).click();
   await expect(page.getByRole("heading", { name: "5 dates ajoutées à votre agenda" })).toBeVisible();
+  // Partage simple : lien officiel wa.me avec les 5 dates ; un responsable sans groupe est invité à réunir sa cellule.
+  const wa = await page.getByRole("link", { name: /Partager ces dates sur WhatsApp/ }).getAttribute("href");
+  expect(wa).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  expect(decodeURIComponent(wa!.split("text=")[1]).match(/Formation Cellules/g)).toHaveLength(5);
+  await expect(page.getByRole("link", { name: "Réunir ma cellule" })).toBeVisible();
 
   // Résolution : maintenir la formation, se désister de la réunion.
   await page.goto("/conflits");
@@ -238,6 +243,9 @@ test("agenda en liste : Tab atteint un événement et Entrée ouvre sa fiche", a
 
   await page.goto("/calendrier");
   await expect(page.locator(".fc")).toBeVisible();
+  // Les icônes de FullCalendar (police fcicons en data:) passent la CSP : les flèches sont affichées.
+  await expect(page.locator(".fc-prev-button").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.fonts.check("1em fcicons"))).toBe(true);
   await page.getByRole("button", { name: "Liste" }).first().click();
   const link = page.locator(".fc-list").getByRole("link", { name: /Répétition chorale/ });
   await expect(link).toBeVisible();
@@ -268,4 +276,32 @@ test("double appui sur Ajouter : un seul jeu d'événements", async ({ page }, i
 
   const titles = await page.evaluate(async () => (await (await fetch("/api/events?from=2026-11-01T00:00:00Z&to=2027-04-01T00:00:00Z")).json()).items.map((i: { title: string }) => i.title));
   expect(titles.filter((t: string) => t.startsWith("Formation"))).toHaveLength(5);
+});
+
+test("accueil sur téléphone : un nom de groupe très long ne fait pas défiler la page de côté", async ({ page }, info) => {
+  await signup(page, "Long nom", `long-${info.project.name}-${Date.now()}@exemple.ch`);
+  const name = "Cellule de prière et de partage du quartier des Eaux-Vives, avec les familles du jeudi soir et leurs amis";
+  expect(name.length).toBe(105);
+  const status = await page.evaluate(
+    async (n) => (await fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: n, color: "#1d4ed8" }) })).status,
+    name,
+  );
+  expect(status).toBe(200);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTitle(name)).toBeVisible();
+  const { scroll, inner } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  expect(scroll).toBeLessThanOrEqual(inner);
+});
+
+test("thème sombre choisi dans Paramètres : la barre du navigateur suit", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await signup(page, "Thème", `theme-${info.project.name}-${Date.now()}@exemple.ch`);
+  await page.goto("/parametres");
+  await page.getByRole("group", { name: "Thème" }).getByRole("button", { name: "Sombre" }).click();
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")))).toEqual(
+    expect.arrayContaining(["#1b1a17"]),
+  );
+  const contents = await page.evaluate(() => [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")));
+  expect(contents.every((c) => c === "#1b1a17")).toBe(true);
 });

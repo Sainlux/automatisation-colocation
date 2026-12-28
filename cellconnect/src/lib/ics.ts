@@ -42,7 +42,7 @@ export function eventsToIcs(events: (EventRow & { exceptions?: Record<string, Oc
     const loc = (iso: string) => DateTime.fromISO(iso, { zone: "utc" }).setZone(e.timezone).toFormat("yyyyMMdd'T'HHmmss");
     const moved: [string, OccurrenceException][] = [];
     if (e.recurrence_rule) {
-      lines.push(`RRULE:${e.recurrence_rule.replace(/^RRULE:/i, "")}`);
+      lines.push(`RRULE:${e.recurrence_rule.replace(/[\r\n]/g, "").replace(/^RRULE:/i, "")}`);
       for (const [orig, ex] of Object.entries(e.exceptions ?? {})) {
         if (ex.cancelled) lines.push(`EXDATE;TZID=${e.timezone}:${loc(orig)}`);
         else if (ex.start && ex.end) moved.push([orig, ex]);
@@ -73,6 +73,24 @@ export function eventsToIcs(events: (EventRow & { exceptions?: Record<string, Oc
   return lines.map(fold).join("\r\n") + "\r\n";
 }
 
+/** Noms Windows courants (Outlook) → fuseaux IANA. */
+const WINDOWS_ZONES: Record<string, string> = {
+  "W. Europe Standard Time": "Europe/Zurich",
+  "Romance Standard Time": "Europe/Zurich",
+  "Central Europe Standard Time": "Europe/Zurich",
+  "Central European Standard Time": "Europe/Zurich",
+  "GMT Standard Time": "Europe/London",
+  UTC: "utc",
+};
+
+/** TZID lisible par Luxon : guillemets retirés, nom Windows traduit, sinon fuseau par défaut. */
+function zoneOf(raw: string | undefined, defaultTz: string): string {
+  if (!raw) return defaultTz;
+  const name = raw.replace(/"/g, "").trim();
+  const zone = WINDOWS_ZONES[name] ?? name;
+  return DateTime.local().setZone(zone).isValid ? zone : defaultTz;
+}
+
 function unesc(s: string) {
   return s.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
 }
@@ -93,12 +111,12 @@ export function icsToExtraction(text: string, defaultTz: string): ExtractionResu
     }
     const parseDt = (p?: { params: string; value: string }) => {
       if (!p) return null;
-      const tzid = /TZID=([^;:]+)/.exec(p.params)?.[1];
+      const tzid = zoneOf(/TZID=([^;:]+)/.exec(p.params)?.[1], defaultTz);
       const v = p.value.trim();
-      if (/^\d{8}$/.test(v)) return { dt: DateTime.fromFormat(v, "yyyyMMdd", { zone: tzid ?? defaultTz }), allDay: true, tz: tzid ?? defaultTz };
-      const zone = v.endsWith("Z") ? "utc" : (tzid ?? defaultTz);
+      if (/^\d{8}$/.test(v)) return { dt: DateTime.fromFormat(v, "yyyyMMdd", { zone: tzid }), allDay: true, tz: tzid };
+      const zone = v.endsWith("Z") ? "utc" : tzid;
       const dt = DateTime.fromFormat(v.replace(/Z$/, ""), "yyyyMMdd'T'HHmmss", { zone });
-      return { dt: dt.setZone(tzid ?? defaultTz), allDay: false, tz: tzid ?? defaultTz };
+      return { dt: dt.setZone(tzid), allDay: false, tz: tzid };
     };
     const start = parseDt(props.get("DTSTART"));
     const end = parseDt(props.get("DTEND"));

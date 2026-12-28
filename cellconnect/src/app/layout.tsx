@@ -17,6 +17,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   // Le clavier virtuel redimensionne la page : les barres collantes restent au-dessus du clavier.
   interactiveWidget: "resizes-content",
+  colorScheme: "light dark",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f6f4ef" },
     { media: "(prefers-color-scheme: dark)", color: "#12110f" },
@@ -24,7 +25,9 @@ export const viewport: Viewport = {
 };
 
 // Applique le thème avant le rendu (évite le flash) : préférence enregistrée, sinon système.
-const themeScript = `(function(){try{var t=localStorage.getItem('cc-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+// La barre du navigateur suit le thème choisi (metas theme-color, sans media) ; les metas
+// pouvant être insérées après ce script, on les met aussi à jour une fois le document lu.
+const themeScript = `(function(){try{var t=localStorage.getItem('cc-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);var f=function(){document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.removeAttribute('media');m.setAttribute('content',d?'#1b1a17':'#fffdf9');});};f();document.addEventListener('DOMContentLoaded',f);}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

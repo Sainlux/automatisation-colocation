@@ -97,7 +97,7 @@ function ListEventContent({ event }: EventContentArg) {
 function TimeGridEventContent({ event, timeText }: EventContentArg) {
   const prefix = eventPrefix(event.extendedProps as Ext);
   return (
-    <div className="fc-event-main-frame">
+    <div className="fc-event-main-frame" title={event.title}>
       {timeText && <div className="fc-event-time">{timeText}</div>}
       <div className="fc-event-title-container">
         <div className="fc-event-title fc-sticky">
@@ -225,12 +225,13 @@ export function CalendarView({ scope, timezone, onError, refreshKey = 0 }: { sco
 
   const views = useMemo(
     () => ({
-      listMonth: { eventContent: ListEventContent },
+      // Téléphone : l'heure de début seule tient sur une ligne.
+      listMonth: { eventContent: ListEventContent, displayEventEnd: !mobile },
       listDay: { eventContent: ListEventContent },
       timeGridWeek: { eventContent: TimeGridEventContent },
       timeGridDay: { eventContent: TimeGridEventContent },
       // Mois sur mobile : deux pastilles par jour au plus, « +n » ouvre la liste du jour.
-      dayGridMonth: { eventContent: DayGridEventContent, ...(mobile ? { dayMaxEvents: 2, eventDisplay: "list-item", moreLinkClick: "listDay" } : { dayMaxEvents: 3 }) },
+      dayGridMonth: { eventContent: DayGridEventContent, ...(mobile ? { dayMaxEvents: 2, eventDisplay: "list-item", moreLinkClick: "listDay", moreLinkContent: (a: { num: number }) => `+${a.num}` } : { dayMaxEvents: 3 }) },
     }),
     [mobile],
   );
@@ -269,6 +270,8 @@ export function CalendarView({ scope, timezone, onError, refreshKey = 0 }: { sco
         slotLabelFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
         defaultRangeSeparator=" – "
         height="auto"
+        // Aucun événement « toute la journée » dans CellConnect : la rangée vide ne ferait que prendre de la place.
+        allDaySlot={false}
         nowIndicator
         slotMinTime="06:00:00"
         slotMaxTime="24:00:00"

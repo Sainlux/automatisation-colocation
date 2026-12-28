@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
     const store = getStore();
     const report = await tick(store, smtpSender);
     const pull = req.nextUrl.searchParams.get("pull") === "1" ? await pullAllConnections(store, smtpSender) : null;
-    return NextResponse.json({ ...report, pulled: pull?.pulled ?? 0 });
+    // 500 si une étape a échoué : le planificateur externe (cron-job.org) peut alerter.
+    return NextResponse.json({ ...report, pulled: pull?.pulled ?? 0 }, { status: report.failedSteps > 0 ? 500 : 200 });
   } catch (e) {
     log("error", "cron_tick_failed", { error: errMsg(e) });
     return jsonError(500, "internal", "Le passage planifié a échoué. Il sera retenté au prochain déclenchement.");

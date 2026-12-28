@@ -150,8 +150,11 @@ async function markDaily(store: Store, action: string, now: Date, metadata: Reco
   await store.insert("audit_logs", { organization_id: null, actor_id: null, action, entity_type: "system", entity_id: null, metadata, created_at: now.toISOString() });
 }
 
-/** Synchronisations sortantes (Google, Outlook, Zoom) : reprise des tâches bloquées puis prise atomique. */
-async function processSyncTasks(store: Store, now: Date) {
+/**
+ * Synchronisations sortantes (Google, Outlook, Zoom) : reprise des tâches bloquées puis prise atomique.
+ * Avec `userId` (synchronisation manuelle), seules les tâches de cette personne, vers ses propres connexions.
+ */
+export async function processSyncTasks(store: Store, now: Date, userId?: string) {
   const nowIso = now.toISOString();
   // Tâches « running » interrompues (processus arrêté en cours d'envoi).
   const stuck = await store.select("agent_tasks", {
@@ -170,7 +173,7 @@ async function processSyncTasks(store: Store, now: Date) {
   }
 
   const tasks = await store.select("agent_tasks", {
-    where: [["status", "eq", "pending"], ["run_after", "lte", nowIso]],
+    where: [["status", "eq", "pending"], ["run_after", "lte", nowIso], ...(userId ? ([["user_id", "eq", userId]] as const) : [])],
     order: [{ column: "run_after", ascending: true }],
     limit: 20,
   });
@@ -183,7 +186,7 @@ async function processSyncTasks(store: Store, now: Date) {
     try {
       const { connectionId, eventId } = claimed.input as { connectionId: string; eventId: string };
       const [conn, raw] = await Promise.all([store.get("calendar_connections", connectionId), store.get("events", eventId)]);
-      if (!conn || conn.status !== "active" || !raw) throw new Error("Connexion ou événement indisponible");
+      if (!conn || conn.status !== "active" || !raw || (userId && conn.user_id !== userId)) throw new Error("Connexion ou événement indisponible");
       const { isConfigured, pushEvent } = await import("@/lib/integrations");
       if (!isConfigured(conn)) throw new Error(`Fournisseur ${conn.provider} non configuré`);
       const [event] = await withExceptions(store, [raw]);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { api, body, REQUEST_REJECTED } from "@/lib/http/api";
 import { AppError } from "@/lib/errors";
+import { isOrgAdmin } from "@/lib/auth/permissions";
 import { eventPatchSchema } from "@/lib/schemas/event";
 import { cancelEvent, getEventDetails, updateEvent } from "@/lib/agents/calendar-agent";
 
@@ -16,20 +17,18 @@ export const PATCH = api(async ({ req, ctx, params }) => {
 const MAX_CANCEL_BODY = 8192;
 const cancelSchema = z.object({ message: z.string().trim().max(1000).nullish() });
 
-/** Message d'annulation : corps JSON { message } (préféré) ou, pour compatibilité, ?message=. */
-async function cancelMessage(req: Request, sp: URLSearchParams): Promise<string | null> {
+/** Message d'annulation : corps JSON { message } (jamais dans l'URL, qui finit dans les journaux). */
+async function cancelMessage(req: Request): Promise<string | null> {
   const raw = await req.text();
   if (raw.length > MAX_CANCEL_BODY) throw new AppError(400, "bad_request", REQUEST_REJECTED);
-  if (raw.trim()) {
-    let json: unknown;
-    try {
-      json = JSON.parse(raw);
-    } catch {
-      throw new AppError(400, "bad_request", REQUEST_REJECTED);
-    }
-    return cancelSchema.parse(json).message || null;
+  if (!raw.trim()) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    throw new AppError(400, "bad_request", REQUEST_REJECTED);
   }
-  return cancelSchema.parse({ message: sp.get("message") }).message || null;
+  return cancelSchema.parse(json).message || null;
 }
 
 /**
@@ -39,7 +38,7 @@ async function cancelMessage(req: Request, sp: URLSearchParams): Promise<string 
  */
 export const DELETE = api(async ({ req, ctx, params }) => {
   const sp = req.nextUrl.searchParams;
-  const message = await cancelMessage(req, sp);
+  const message = await cancelMessage(req);
   const r = await cancelEvent(ctx, params.id, { confirm: sp.get("confirm") === "true", message });
-  return { event: r.event, notified: r.notified, deliveries: (r.deliveries ?? []).map((d) => ({ channel: d.channel, status: d.status, error: d.last_error })) };
+  return { event: r.event, notified: r.notified, deliveries: (r.deliveries ?? []).map((d) => ({ channel: d.channel, status: d.status, error: isOrgAdmin(ctx) ? d.last_error : null })) };
 });

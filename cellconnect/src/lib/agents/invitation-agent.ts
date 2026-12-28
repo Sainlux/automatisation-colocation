@@ -1,7 +1,8 @@
 import { serverNow } from "@/lib/clock";
 import type { Ctx } from "@/lib/context";
 import { audit } from "@/lib/audit";
-import { badRequest, forbidden, notFound } from "@/lib/errors";
+import { AppError, badRequest, forbidden, notFound } from "@/lib/errors";
+import { sharedRateLimit } from "@/lib/http/api";
 import { canManageGroup, groupRole, hasOrgRole, isOrgAdmin, loadEditableEvent, loadGroupInOrg } from "@/lib/auth/permissions";
 import { UniqueViolationError } from "@/lib/db/store";
 import type { OrgRole } from "@/lib/types";
@@ -201,6 +202,12 @@ export async function inviteByEmail(
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
   if (emails.length === 0) throw badRequest("Aucune adresse e-mail.");
   if (emails.length > 50) throw badRequest("50 adresses maximum à la fois.");
+  // Quota journalier par personne : 100 adresses (protège le serveur d'envoi et la réputation du domaine).
+  for (let i = 0; i < emails.length; i++) {
+    if (!(await sharedRateLimit(`invite-email-day:${ctx.userId}`, 100, 86400))) {
+      throw new AppError(429, "rate_limited", "Limite de 100 invitations par jour atteinte. Réessayez demain.");
+    }
+  }
   let eventTitle: string | null = null;
   let eventWhen: string | null = null;
   let orgRole: OrgRole = input.orgRole ?? "member";
@@ -326,10 +333,16 @@ async function assertInvitationConsistent(store: Ctx["store"], inv: Awaited<Retu
   if (!inviter) throw invalid();
   const granted: OrgRole = inv.org_role ?? "guest";
   if (granted === "super_admin" && inviter.role !== "super_admin") throw invalid();
-  if (granted === "org_admin" && !hasOrgRole(inviter.role, "org_admin")) throw invalid();
-  // Hors administrateurs, on ne peut faire entrer quelqu'un que comme invité.
-  if (granted !== "guest" && !hasOrgRole(inviter.role, "org_admin")) throw invalid();
-  if (!inv.event_id && !hasOrgRole(inviter.role, "org_admin")) throw invalid();
+  if (hasOrgRole(inviter.role, "org_admin")) return;
+  // Hors administrateurs : invité à un événement, ou simple membre du groupe que l'inviteur dirige
+  // (mêmes règles qu'à la création dans inviteByEmail).
+  if (inv.event_id) {
+    if (granted !== "guest") throw invalid();
+    return;
+  }
+  if (granted !== "member" || !inv.group_id) throw invalid();
+  const [lead] = await store.select("group_members", { where: [["group_id", "eq", inv.group_id], ["user_id", "eq", inv.invited_by], ["role", "eq", "leader"]] });
+  if (!lead) throw invalid();
 }
 
 async function findByToken(store: Ctx["store"], token: string, now: Date) {

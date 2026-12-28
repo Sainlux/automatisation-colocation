@@ -166,6 +166,8 @@ export interface EventParticipant {
   role: "organizer" | "participant";
   status: ParticipantStatus;
   responded_at: ISODateTime | null;
+  /** Rappels choisis pour cet événement (null : délais du profil ; [] : aucun rappel). */
+  reminder_offsets?: number[] | null;
   created_at: ISODateTime;
 }
 

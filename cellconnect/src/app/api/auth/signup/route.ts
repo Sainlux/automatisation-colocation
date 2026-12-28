@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { api, body } from "@/lib/http/api";
+import { api, body, sharedRateLimit } from "@/lib/http/api";
 import { env } from "@/lib/env";
 import { getStore } from "@/lib/db";
 import { log } from "@/lib/audit";
@@ -15,7 +15,7 @@ const MSG = {
   name: "Indiquez votre prénom et votre nom.",
   email: "Cette adresse e-mail semble incomplète (exemple : prenom@exemple.ch).",
   password: "Choisissez un mot de passe d'au moins 10 caractères.",
-  exists: "Un compte existe déjà avec cet e-mail. Connectez-vous.",
+  exists: "Un compte existe déjà avec cet e-mail. Connectez-vous ou choisissez « Mot de passe oublié ».",
   generic: "Inscription impossible pour le moment. Réessayez dans un instant.",
 };
 
@@ -51,6 +51,15 @@ export const POST = api(
       const sb = await supabaseServer();
       const { data, error } = await sb.auth.signUp({ email: input.email, password: input.password, options: { data: { display_name: input.name } } });
       if (error || !data.user) throw badRequest(signupErrorMessage(error));
+      // E-mail déjà inscrit : Supabase renvoie un utilisateur sans identité. Choix assumé : même
+      // réponse qu'une inscription normale (pas d'énumération), et la personne reçoit un lien de réinitialisation.
+      // Même budget que « Mot de passe oublié » (3 par heure et par adresse) : pas de rafale d'e-mails vers la personne.
+      if ((data.user.identities?.length ?? 0) === 0) {
+        if (!(await sharedRateLimit(`forgot:${input.email}`, 3, 3600))) return { ok: true, needsEmailConfirmation: true };
+        const { error: resetError } = await sb.auth.resetPasswordForEmail(input.email, { redirectTo: `${env.appUrl}/nouveau-mot-de-passe` });
+        if (resetError) log("warn", "signup_existing_reset_failed", { error: resetError.message });
+        return { ok: true, needsEmailConfirmation: true };
+      }
       await bootstrapAccount(store, { id: data.user.id, email: input.email, name: input.name, organizationName: input.organizationName }, options);
       return { ok: true, needsEmailConfirmation: !data.session };
     }

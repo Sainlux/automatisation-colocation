@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidIsoDate, isValidTimezone } from "@/lib/time";
 import { timeString } from "./extraction";
+import { rruleSchema } from "./event";
 
 /**
  * Brouillon d'événement soumis à la validation de l'utilisateur
@@ -24,7 +25,7 @@ export const draftSchema = z.object({
   meetingUrl: z.string().max(500).nullable(),
   description: z.string().max(4000).nullable(),
   groupId: z.string().uuid().nullable(),
-  recurrenceRule: z.string().max(300).nullable(),
+  recurrenceRule: rruleSchema.nullable(),
   confidence: z.number().min(0).max(1),
   sourceExcerpt: z.string().max(500).nullable(),
   issues: z.array(issueSchema),

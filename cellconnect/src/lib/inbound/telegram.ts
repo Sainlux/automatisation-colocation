@@ -3,14 +3,14 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import type { Store } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
-import type { IncomingItem } from "@/lib/agents/orchestrator";
+import { runExtractionJob, type IncomingItem } from "@/lib/agents/orchestrator";
 import type { MessagingLink } from "@/lib/types";
 import { env } from "@/lib/env";
 import { audit, log } from "@/lib/audit";
 import { safeEqual } from "@/lib/auth/crypto";
 import { httpFetch } from "@/lib/integrations/http";
 import { UniqueViolationError } from "@/lib/db/store";
-import { analyse, ctxForUser, inboundAllowed, ingest } from "./common";
+import { ctxForUser, inboundAllowed, ingest } from "./common";
 
 /**
  * Bot Telegram (API officielle Bot API, webhook).
@@ -219,7 +219,7 @@ async function processContent(
     // La réponse finale (dates trouvées, lien) est envoyée par l'analyse elle-même : elle part aussi
     // quand l'analyse est reprise par le worker en dehors de cette requête.
     followUp: async () => {
-      await analyse(store, jobId, mailer);
+      await runExtractionJob(store, jobId, { mailer });
     },
   };
 }

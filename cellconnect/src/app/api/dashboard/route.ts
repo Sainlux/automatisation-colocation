@@ -12,7 +12,7 @@ export const GET = api(async ({ ctx }) => {
   const todayEnd = now.endOf("day").toMillis();
   const weekAgo = now.minus({ days: 7 }).toUTC().toISO()!;
   // Toutes les lectures en parallèle ; les compteurs utilisent count (aucune ligne transférée).
-  const [upcoming, openConflicts, pendingInvitations, notifications, groups, jobs, failedSyncs, savedEvents] = await Promise.all([
+  const [upcoming, openConflicts, pendingInvitations, notifications, groups, jobs, failedSyncs, savedEvents, pendingReview] = await Promise.all([
     listCalendar(ctx, now.startOf("day").toUTC().toISO()!, now.plus({ days: WINDOW_DAYS }).toUTC().toISO()!),
     ctx.store.count("calendar_conflicts", [["user_id", "eq", ctx.userId], ["organization_id", "eq", ctx.orgId], ["status", "eq", "open"]]),
     ctx.store.count("invitations", [["invitee_user_id", "eq", ctx.userId], ["organization_id", "eq", ctx.orgId], ["status", "eq", "pending"]]),
@@ -25,6 +25,8 @@ export const GET = api(async ({ ctx }) => {
       limit: 5,
     }),
     ctx.store.count("events", [["created_by", "eq", ctx.userId]]),
+    // Tous les imports à vérifier, pas seulement les 5 derniers.
+    ctx.store.count("extraction_jobs", [["user_id", "eq", ctx.userId], ["organization_id", "eq", ctx.orgId], ["status", "eq", "needs_review"]]),
   ]);
   return {
     today: upcoming.filter((e) => Date.parse(e.start) <= todayEnd && Date.parse(e.end) >= now.toMillis()),
@@ -34,7 +36,7 @@ export const GET = api(async ({ ctx }) => {
     notifications,
     groups: groups.slice(0, 6),
     jobs,
-    pendingReview: jobs.filter((j) => j.status === "needs_review").length,
+    pendingReview,
     failures: failedSyncs.map((t) => ({ id: t.id, type: t.type })),
     /** Vrai dès que l'utilisateur a enregistré au moins un événement (parcours de première utilisation). */
     firstEventSaved: savedEvents > 0,

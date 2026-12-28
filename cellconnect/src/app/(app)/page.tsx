@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Bell, CalendarDays, CalendarX, Check, ChevronRight, ClipboardCheck, ClipboardPaste, Mail, MessageSquarePlus, Users, Video, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, Check, ChevronRight, ClipboardPaste, MessageSquarePlus, Users, Video } from "lucide-react";
 import { apiFetch, useApi } from "@/lib/client/api";
 import { canLead, useMe, type Me } from "@/components/app/session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -277,15 +277,8 @@ function Overview({ data, me, tz }: { data: Dashboard; me: Me; tz: string }) {
       <FirstSteps me={me} firstEventSaved={data.firstEventSaved ?? data.upcoming.length > 0} hasGroups={data.groups.length > 0} />
       <InstallCard pushAvailable={me.integrations.push.available} />
 
-      <div className="hidden gap-3 lg:grid lg:grid-cols-4">
-        <Stat href="/conflits" icon={CalendarX} label={t.nav.conflicts} value={data.openConflicts} warn />
-        <Stat href="/invitations" icon={Mail} label={t.nav.invitations} value={data.pendingInvitations} />
-        <Stat href={review[0] ? `/capture/${review[0].id}` : "/historique"} icon={ClipboardCheck} label="À vérifier" value={data.pendingReview} warn />
-        <Stat href="/calendrier" icon={CalendarDays} label="Aujourd'hui" value={data.today.length} />
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-5">
-        <div className="space-y-5 lg:col-span-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+        <div className="min-w-0 space-y-5 lg:col-span-3">
           <Card>
             <CardHeader>
               <CardTitle>Aujourd&apos;hui</CardTitle>
@@ -357,7 +350,7 @@ function Overview({ data, me, tz }: { data: Dashboard; me: Me; tz: string }) {
           </Card>
         </div>
 
-        <div className="space-y-5 lg:col-span-2">
+        <div className="min-w-0 space-y-5 lg:col-span-2">
           {openJobs.length > 0 && (
             <Card>
               <CardHeader>
@@ -399,7 +392,9 @@ function Overview({ data, me, tz }: { data: Dashboard; me: Me; tz: string }) {
                     <li key={g.id}>
                       <Link href={`/groupes/${g.id}`} className="flex min-h-11 items-center gap-3 rounded-xl px-1 text-sm hover:bg-subtle">
                         <span aria-hidden className="h-3 w-3 shrink-0 rounded-full" style={{ background: g.color }} />
-                        <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                        <span className="min-w-0 flex-1 truncate" title={g.name}>
+                          {g.name}
+                        </span>
                         <span className="text-muted tabular-nums">
                           {g.memberCount}
                           <span className="sr-only"> {g.memberCount > 1 ? "membres" : "membre"}</span>
@@ -409,9 +404,18 @@ function Overview({ data, me, tz }: { data: Dashboard; me: Me; tz: string }) {
                   ))}
                 </ul>
               ) : (
-                <p className="flex items-center gap-2 text-sm text-muted">
-                  <Users className="h-4 w-4 shrink-0" aria-hidden /> Vous ne faites partie d&apos;aucun groupe.
-                </p>
+                <>
+                  <p className="flex items-center gap-2 text-sm text-muted">
+                    <Users className="h-4 w-4 shrink-0" aria-hidden /> Vous ne faites partie d&apos;aucun groupe.
+                  </p>
+                  {canLead(me.role) ? (
+                    <Link href="/groupes" className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-3 w-full sm:w-auto")}>
+                      Créer le groupe de ma cellule
+                    </Link>
+                  ) : (
+                    <p className="mt-2 text-sm text-muted">Votre responsable vous ajoutera à un groupe.</p>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
@@ -444,15 +448,5 @@ function Overview({ data, me, tz }: { data: Dashboard; me: Me; tz: string }) {
         </div>
       </div>
     </>
-  );
-}
-
-function Stat({ href, icon: Icon, label, value, warn }: { href: string; icon: LucideIcon; label: string; value: number; warn?: boolean }) {
-  return (
-    <Link href={href} className="rounded-2xl border border-border bg-card p-4 shadow-sm hover:bg-subtle">
-      <Icon className={cn("h-5 w-5 text-muted", warn && value > 0 && "text-warning")} aria-hidden />
-      <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
-      <p className="text-xs text-muted">{label}</p>
-    </Link>
   );
 }

@@ -7,6 +7,7 @@ import { env } from "@/lib/env";
 import { AppError, badRequest, notFound } from "@/lib/errors";
 import { sha256Hex } from "@/lib/auth/crypto";
 import { serverNow } from "@/lib/clock";
+import { sharedRateLimit } from "@/lib/http/api";
 import { deleteObject, getObject, putObject, validateBinaryUpload } from "@/lib/storage";
 import { icsToExtraction } from "@/lib/ics";
 import { draftDecisionSchema, readyDraftSchema, type DraftDecision, type EventDraft, type ReadyDraft } from "@/lib/schemas/draft";
@@ -108,8 +109,12 @@ export async function startExtraction(ctx: Ctx, items: IncomingItem[], source: E
   return job;
 }
 
+const VISION_QUOTA_MESSAGE = "Limite d'analyses d'images atteinte pour aujourd'hui ; le texte collé reste analysé.";
+/** Au-delà, la suite est à importer dans un second message (relecture lisible, coût borné). */
+const MAX_EVENTS_PER_JOB = 50;
+
 /** Choix du fournisseur : le texte est d'abord analysé localement (aucune donnée envoyée à l'IA). */
-async function extract(inputs: ExtractionInput[], tz: string, now: Date, providers: ExtractionProvider[]): Promise<{ result: ExtractionResult; provider: string }> {
+async function extract(inputs: ExtractionInput[], tz: string, now: Date, providers: ExtractionProvider[], userId: string): Promise<{ result: ExtractionResult; provider: string }> {
   const ctx = { today: DateTime.fromJSDate(now).setZone(tz).toISODate()!, timezone: tz };
   if (inputs.every((i) => i.kind === "text")) {
     const local = providers.find((p) => p instanceof TextParserProvider) ?? new TextParserProvider();
@@ -120,6 +125,10 @@ async function extract(inputs: ExtractionInput[], tz: string, now: Date, provide
     return { result: await ai.extract(inputs, ctx), provider: ai.name };
   }
   const p = selectProvider(inputs, providers);
+  // Images et PDF partent au modèle de vision : quota journalier par personne (30 analyses).
+  if (!(p instanceof TextParserProvider) && !(await sharedRateLimit(`vision-day:${userId}`, 30, 86400))) {
+    throw new ExtractionError("vision quota reached", false, VISION_QUOTA_MESSAGE);
+  }
   return { result: await p.extract(inputs, ctx), provider: p.name };
 }
 
@@ -209,7 +218,7 @@ export async function runExtractionJob(
         // Minimisation : si l'invitation suffit, le texte d'accompagnement est lu localement, sans IA.
         const localOnly = result.events.length > 0 && inputs.every((i) => i.kind === "text");
         try {
-          const other = await extract(inputs, tz, now(), localOnly ? providers.filter((p) => p instanceof TextParserProvider) : providers);
+          const other = await extract(inputs, tz, now(), localOnly ? providers.filter((p) => p instanceof TextParserProvider) : providers, job.user_id);
           result = mergeExtractions(result, other.result);
           provider = `ics+${other.provider}`;
         } catch (e) {
@@ -219,10 +228,17 @@ export async function runExtractionJob(
         }
       }
     } else {
-      ({ result, provider } = await extract(await toInputs(others), tz, now(), providers));
+      ({ result, provider } = await extract(await toInputs(others), tz, now(), providers, job.user_id));
     }
     await store.update("extraction_jobs", job.id, { step: "extracted", provider });
 
+    if (result.events.length > MAX_EVENTS_PER_JOB) {
+      result = {
+        ...result,
+        events: result.events.slice(0, MAX_EVENTS_PER_JOB),
+        warnings: ["Seules les 50 premières dates ont été reprises : importez la suite dans un second message.", ...result.warnings],
+      };
+    }
     const groups = await store.select("groups", { where: [["organization_id", "eq", job.organization_id]] });
     const drafts = validateExtraction(result, { now: now(), timezone: tz, groups: groups.map((g) => ({ id: g.id, name: g.name })) });
     await store.deleteWhere("extracted_events", [["job_id", "eq", job.id]]);

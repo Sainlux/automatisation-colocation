@@ -91,16 +91,28 @@ export async function pullEvents(store: Store, c: CalendarConnection, now = serv
     timeMin: now.toISOString(),
     timeMax: new Date(now.getTime() + 60 * 86400000).toISOString(),
     singleEvents: "true",
+    // Les événements supprimés reviennent « cancelled » : leur copie importée est annulée.
+    showDeleted: "true",
     maxResults: "250",
     orderBy: "startTime",
   });
   const res = await authedFetch(store, c, `${cal(c)}/events?${params}`);
   if (!res.ok) throw new Error(`Google LIST ${res.status}`);
   const { items = [] } = (await res.json()) as { items?: GoogleEvent[] };
-  const pushed = new Set((await store.select("calendar_sync_records", { where: [["connection_id", "eq", c.id], ["direction", "eq", "push"]] })).map((r) => r.external_id));
+  const records = await store.select("calendar_sync_records", { where: [["connection_id", "eq", c.id]] });
+  const pushed = new Set(records.filter((r) => r.direction === "push").map((r) => r.external_id));
+  const pulled = new Map(records.filter((r) => r.direction !== "push").map((r) => [r.external_id, r.event_id]));
   const external: ExternalEvent[] = [];
   for (const g of items) {
     if (g.extendedProperties?.private?.cellconnectId || pushed.has(g.id) || (g.recurringEventId && pushed.has(g.recurringEventId))) continue;
+    if (g.status === "cancelled" && !g.start?.dateTime) {
+      // Google ne garantit que l'identifiant d'un événement supprimé : on reprend les champs de la copie importée.
+      const ev = pulled.has(g.id) ? await store.get("events", pulled.get(g.id)!) : null;
+      if (ev && ev.status !== "cancelled") {
+        external.push({ externalId: g.id, updated: g.updated, title: ev.title, location: ev.location, startsAt: ev.starts_at, endsAt: ev.ends_at, timezone: ev.timezone, cancelled: true });
+      }
+      continue;
+    }
     if (g.transparency === "transparent" || !g.start?.dateTime || !g.end?.dateTime) continue; // disponible / journée entière : non bloquant
     external.push({
       externalId: g.id,

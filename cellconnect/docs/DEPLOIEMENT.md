@@ -16,13 +16,16 @@ Suivez les étapes dans l'ordre ; chacune ne demande que des comptes gratuits.
 1. **Vérifier le code** : `npm run verify` en local, et le job *verify* de GitHub Actions au vert sur le commit à déployer.
 2. **Créer le projet Supabase** (région européenne, ex. Zurich `eu-central-2` si disponible, sinon Francfort), puis appliquer le schéma : `npx supabase link --project-ref <ref>` puis `npx supabase db push` (détails et alternative sans CLI : [SUPABASE.md](SUPABASE.md)).
 3. **Configurer Supabase Auth** : e-mail + mot de passe ; *Auth → SMTP Settings* avec votre fournisseur d'e-mails (le SMTP intégré de Supabase est limité à quelques messages par heure) ; relever la limite d'envoi ; *URL Configuration* : **Site URL = `APP_URL`**, **Redirect URLs = `APP_URL/**`**.
+   *Auth → Email Templates → Reset Password* : remplacez le lien du gabarit par
+   `{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+   (le lien de réinitialisation du mot de passe est alors vérifié par l'application elle-même).
 4. **Générer les secrets** (sur votre poste, jamais dans un fichier commité) :
    - `SESSION_SECRET`, `CRON_SECRET` : `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` (une valeur différente pour chacun) ;
    - `TOKEN_ENCRYPTION_KEY` (si Google / Outlook / Zoom) : `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` ;
    - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` : `npm run vapid`.
 5. **Créer le projet Vercel** : *New Project* → importez le dépôt → **Root Directory : `cellconnect`** (le dépôt contient une autre application à la racine). Node.js 22 (*Settings → Build and Deployment → Node.js Version* ; même version que `.nvmrc` et la CI).
 6. **Renseigner les variables d'environnement** (Production, et Preview si vous l'utilisez) d'après le tableau ci-dessous. `DATA_BACKEND=supabase` est **obligatoire**.
-7. **Déployer**, puis vérifier `https://<domaine>/api/health` : `{"ok":true}` attendu. Avec `Authorization: Bearer <CRON_SECRET>`, la réponse indique aussi `"backend":"supabase"` et les intégrations actives. Un **503** signifie que la base est injoignable (URL ou clé Supabase erronée, projet en pause).
+7. **Déployer**, puis vérifier `https://<domaine>/api/health` : `{"ok":true}` attendu. Avec `Authorization: Bearer <CRON_SECRET>`, la réponse indique aussi `"backend":"supabase"` et les intégrations actives. Un **503** signifie que la base est injoignable (URL ou clé Supabase erronée, projet en pause) ou qu'un rappel a plus de 30 minutes de retard (tâches de fond arrêtées).
 8. **Planifier les rappels** : choisir une des trois options de la section « Tâches de fond » ci-dessous.
 9. **Brancher les messageries** (facultatif) : bot Telegram → `npm run telegram:webhook` (une fois, depuis votre poste, avec les variables `TELEGRAM_*` et `APP_URL` de production) ; e-mails entrants → webhook du fournisseur vers `https://<domaine>/api/inbound/email?token=<INBOUND_EMAIL_WEBHOOK_TOKEN>` (voir [MESSAGERIES.md](MESSAGERIES.md)).
 10. **Contrôler en conditions réelles** : créer deux comptes, coller un message avec des dates, vérifier qu'aucun compte ne voit les événements de l'autre, recevoir un e-mail d'invitation.
@@ -75,9 +78,19 @@ Pour des rappels **toutes les 5 minutes**, choisissez une des trois façons suiv
    ```bash
    curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/cron/tick
    ```
-   Réponse 200 avec le bilan du passage ; 401 si le secret est absent ou faux.
+   Réponse 200 avec le bilan du passage ; **500** si une étape a échoué (bilan joint, `failedSteps` > 0) ; 401 si le secret est absent ou faux.
 2. **Plan Vercel Pro** : remettez `"schedule": "*/5 * * * *"` dans `vercel.json`.
 3. **Worker séparé** (Railway, Fly.io, Render, VM) : même dépôt, dossier `cellconnect`, commande `npm ci && npm run worker`, **mêmes variables d'environnement** que Vercel (dont `VAPID_*` identiques).
+
+## Surveillance
+
+Trois contrôles gratuits suffisent ; aucun ne redéploie ni ne corrige quoi que ce soit automatiquement.
+
+- **Passage planifié** : sur [cron-job.org](https://cron-job.org), une tâche toutes les **5 minutes** sur `GET https://<domaine>/api/cron/tick` avec l'en-tête `Authorization: Bearer <CRON_SECRET>` (secret saisi dans l'interface du service, jamais dans l'URL). Activez l'**alerte e-mail en cas d'échec** : la route répond 500 si une étape du passage a échoué, 401 si le secret est faux.
+- **Disponibilité** : sur [UptimeRobot](https://uptimerobot.com), une sonde *Keyword* sur `https://<domaine>/api/health` avec le mot-clé `"ok":true` (alerte s'il est absent). La sonde passe au rouge si la base est injoignable **ou** si un rappel programmé a plus de 30 minutes de retard (passage planifié arrêté) ; le journal indique alors `health_reminders_late`, sans aucune donnée personnelle.
+- **Journaux** : une fois par semaine, filtrez les journaux Vercel sur `level=error` (`worker_step_failed`, `cron_tick_failed`, `health_check_failed`, `health_reminders_late`…).
+
+En cas d'alerte : **refaites le test une fois** (ouvrir `/api/health`, ou relancer la tâche dans cron-job.org) avant de prévenir qui que ce soit — une coupure réseau ponctuelle se résout seule. Si l'échec persiste, consultez les journaux ; le retour arrière (Instant Rollback, étape 11) reste une décision manuelle.
 
 ## Auto-hébergement (une seule instance, démonstration)
 

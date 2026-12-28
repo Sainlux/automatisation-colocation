@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { api, body } from "@/lib/http/api";
 import { withdrawFromEvent } from "@/lib/agents/calendar-agent";
+import { isOrgAdmin } from "@/lib/auth/permissions";
 
 const schema = z.object({ notifyOrganizer: z.boolean().default(false), message: z.string().trim().max(1000).nullish() });
 
@@ -13,7 +14,8 @@ export const POST = api(async ({ req, ctx, params }) => {
     notified: r.notified,
     deliveries: (r.deliveries ?? []).map((d) => {
       const x = d as { channel: string; status: string; last_error: string | null };
-      return { channel: x.channel, status: x.status, error: x.last_error };
+      // Détail technique de livraison (préférences d'autrui) réservé aux administrateurs.
+      return { channel: x.channel, status: x.status, error: isOrgAdmin(ctx) ? x.last_error : null };
     }),
   };
 });

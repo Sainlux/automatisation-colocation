@@ -98,7 +98,7 @@ export function expandOccurrences(src: SlotSource, from: number, to: number): Oc
     const en = e?.end ? Date.parse(e.end) : s + duration;
     if (overlaps(s, en, from, to)) out.push({ eventId: src.eventId, title: src.title, start: s, end: en, originalStart: orig });
   };
-  const dates = rule.between(toFloating(from - duration - 86400000), toFloating(to + 86400000), true);
+  const dates = rule.between(toFloating(from - duration - 86400000), toFloating(to + 86400000), true, (_d, i) => i < MAX_OCCURRENCES);
   // Occurrences déplacées depuis une date hors de la fenêtre.
   for (const [iso, e] of Object.entries(ex)) {
     if (!e.start || e.cancelled) continue;
@@ -106,7 +106,7 @@ export function expandOccurrences(src: SlotSource, from: number, to: number): Oc
     const f = toFloating(orig);
     if (rule.between(new Date(f.getTime() - 1000), new Date(f.getTime() + 1000), true).length) push(orig);
   }
-  for (const f of dates.slice(0, MAX_OCCURRENCES)) push(toWall(f));
+  for (const f of dates) push(toWall(f));
   out.sort((a, b) => a.start - b.start);
   return out;
 }

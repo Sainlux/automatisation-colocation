@@ -85,22 +85,25 @@ function counterText(key: CounterKey, n: number) {
 
 const capCount = (n: number) => (n > 9 ? "9+" : String(n));
 
-/** Pastille chiffrée décorative (le nombre est porté par le nom accessible du lien). */
-function CountBadge({ n, tone, className }: { n: number; tone: "danger" | "warning"; className?: string }) {
+/**
+ * Pastille chiffrée décorative (le nombre est porté par le nom accessible du lien).
+ * Bleu pour ce qui attend simplement une lecture, orange pour un chevauchement, rouge pour un échec.
+ */
+function CountBadge({ n, tone, className }: { n: number; tone: "primary" | "warning" | "danger"; className?: string }) {
   if (n <= 0) return null;
   return (
     <Badge
       aria-hidden
       size="count"
       tone={tone === "danger" ? "solidDanger" : undefined}
-      className={cn(tone === "warning" && "bg-warning text-warning-fg", className)}
+      className={cn(tone === "warning" && "bg-warning text-warning-fg", tone === "primary" && "bg-primary text-primary-fg", className)}
     >
       {capCount(n)}
     </Badge>
   );
 }
 
-const counterTone = (key: CounterKey) => (key === "conflicts" ? "warning" : "danger");
+const counterTone = (key: CounterKey) => (key === "conflicts" ? "warning" : "primary");
 
 const ZERO: Counters = { notifications: 0, conflicts: 0, invitations: 0 };
 const AGENDA_HREF = ITEMS.calendar.href;
@@ -278,7 +281,7 @@ export function AppShell({ initialMe, children }: { initialMe: Me; children: Rea
                 className="relative flex h-11 w-11 items-center justify-center rounded-full text-fg hover:bg-subtle"
               >
                 <Bell className="h-6 w-6" aria-hidden />
-                <CountBadge n={bellCount} tone="danger" className="absolute -top-0.5 -right-0.5 ring-2 ring-card" />
+                <CountBadge n={bellCount} tone="primary" className="absolute -top-0.5 -right-0.5 ring-2 ring-card" />
               </Link>
             </div>
           </header>
@@ -294,7 +297,7 @@ export function AppShell({ initialMe, children }: { initialMe: Me; children: Rea
 
       {/* Barre d'onglets (mobile), absente pendant la vérification d'un import. */}
       {!focused && (
-        <nav id="bottom-nav" aria-label="Navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+        <nav id="bottom-nav" aria-label="Navigation" className="fixed select-none [-webkit-touch-callout:none] inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
           <ul className="grid h-16 grid-cols-5">
             {TABS.map((item) => {
               const active = isActive(path, item.href);
@@ -327,7 +330,7 @@ export function AppShell({ initialMe, children }: { initialMe: Me; children: Rea
               >
                 <TabIcon icon={Ellipsis} active={moreActive}>
                   {counters.invitations > 0 && (
-                    <Badge aria-hidden tone="danger" variant="dot" className="absolute top-0.5 right-3 ring-2 ring-card">
+                    <Badge aria-hidden tone="primary" variant="dot" className="absolute top-0.5 right-3 ring-2 ring-card">
                       {t.nav.invitations}
                     </Badge>
                   )}

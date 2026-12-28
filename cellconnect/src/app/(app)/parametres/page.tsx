@@ -89,6 +89,11 @@ export default function SettingsPage() {
     }
     const dark = form.theme === "dark" || (form.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.classList.toggle("dark", dark);
+    // Même règle que le script de thème de layout.tsx : la barre du navigateur suit le thème choisi.
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.removeAttribute("media");
+      m.setAttribute("content", dark ? "#1b1a17" : "#fffdf9");
+    });
   }, [form.theme]);
 
   // Le message « Enregistré » s'efface seul.

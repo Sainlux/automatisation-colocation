@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * Il s'agit d'un filtre d'ergonomie : la vérification réelle de la session
  * (signature / Supabase) est faite côté serveur par chaque route API.
  */
-const PUBLIC = ["/connexion", "/inscription", "/invitation/", "/hors-ligne"];
+const PUBLIC = ["/connexion", "/inscription", "/invitation/", "/hors-ligne", "/mot-de-passe-oublie", "/nouveau-mot-de-passe"];
 
 /** En-tête interne : chemin demandé (avec ses paramètres), lu par le cadre (app)/layout.tsx. */
 const PATH_HEADER = "x-cc-path";

@@ -5,6 +5,8 @@ import type { ChannelSender } from "@/lib/channels/email";
 import type { NotificationDelivery, NotificationRow, NotificationType } from "@/lib/types";
 import { log, maskEmails } from "@/lib/audit";
 import { getPushSender, type PushSender } from "@/lib/channels/push";
+import { env } from "@/lib/env";
+import { notificationHref } from "@/lib/notification-href";
 
 /**
  * NotificationAgent — notifications internes + e-mail.
@@ -187,11 +189,6 @@ async function sendDelivery(store: Store, d: NotificationDelivery, sender: Chann
   return attemptDelivery(store, claimed, mail, now);
 }
 
-function notificationUrl(n: NotificationRow) {
-  const d = n.data as { eventId?: string; conflictId?: string };
-  return d.conflictId ? "/conflits" : d.eventId ? `/evenements/${d.eventId}` : "/notifications";
-}
-
 async function attemptPush(store: Store, d: NotificationDelivery, sender: PushSender, now: Date): Promise<NotificationDelivery> {
   const n = await store.get("notifications", d.notification_id);
   const subs = await store.select("push_subscriptions", { where: [["user_id", "eq", d.user_id], ["disabled_at", "is", null]] });
@@ -201,7 +198,7 @@ async function attemptPush(store: Store, d: NotificationDelivery, sender: PushSe
   const errors: string[] = [];
   for (const sub of subs) {
     try {
-      const r = await sender.send(sub, { title: n.title, body: n.body.slice(0, 300), url: notificationUrl(n), tag: n.dedupe_key.slice(0, 60) });
+      const r = await sender.send(sub, { title: n.title, body: n.body.slice(0, 300), url: notificationHref(n.data) ?? "/notifications", tag: n.dedupe_key.slice(0, 60) });
       if (r === "gone") await store.update("push_subscriptions", sub.id, { disabled_at: now.toISOString(), last_error: "Abonnement expiré" });
       else delivered++;
     } catch (e) {
@@ -229,7 +226,7 @@ async function attemptDelivery(store: Store, d: NotificationDelivery, sender: Ch
     await sender.send({
       to: profile.email,
       subject: `[CellConnect] ${n.title}`,
-      text: `${n.body}\n\n— CellConnect AI\nVous recevez cet e-mail car les notifications par e-mail sont activées dans vos paramètres.`,
+      text: `${n.body}\n\nOuvrir dans CellConnect : ${env.appUrl}${notificationHref(n.data) ?? "/notifications"}\n\n— CellConnect AI\nVous recevez cet e-mail car les notifications par e-mail sont activées dans vos paramètres.\nNe plus recevoir ces e-mails : ${env.appUrl}/parametres`,
     });
     return store.update("notification_deliveries", d.id, {
       status: "sent",

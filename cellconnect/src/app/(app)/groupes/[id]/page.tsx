@@ -66,6 +66,8 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
   const myId = me.profile.id;
   const self = data.members.find((m) => m.userId === myId);
   const others = data.members.filter((m) => m.userId !== myId);
+  // Seul responsable : le serveur refuse qu'il se retire ou se rétrograde (le groupe resterait sans gestion).
+  const lastLeader = self?.role === "leader" && data.members.filter((m) => m.role === "leader").length === 1;
   const notMembers = org.data?.members.filter((m) => !data.members.some((x) => x.userId === m.userId)) ?? [];
   const q = norm(query.trim());
   const matches = q ? notMembers.filter((m) => norm(m.name).includes(q)) : notMembers;
@@ -150,6 +152,10 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
   }
 
   function leave(m: Member) {
+    if (lastLeader) {
+      setNotice({ tone: "warning", text: "Vous êtes le seul responsable : le groupe n'aura plus personne pour le gérer. Nommez d'abord un autre responsable." });
+      return;
+    }
     setConfirm({
       title: "Quitter le groupe ?",
       body: `Vous ne ferez plus partie de « ${groupName} ». Pour revenir, un responsable devra vous ajouter.`,
@@ -169,7 +175,14 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
 
   const roleControl = (m: Member) =>
     data.canManage ? (
-      <Select aria-label={`Rôle de ${m.name}`} className="w-full sm:w-44" value={m.role} onChange={(e) => changeRole(m, e.target.value as GroupRole)}>
+      <Select
+        aria-label={`Rôle de ${m.name}`}
+        aria-describedby={lastLeader && m === self ? "last-leader-hint" : undefined}
+        disabled={lastLeader && m === self}
+        className="w-full sm:w-44"
+        value={m.role}
+        onChange={(e) => changeRole(m, e.target.value as GroupRole)}
+      >
         {ROLES.map((r) => (
           <option key={r} value={r}>
             {t.roles[r]}
@@ -204,46 +217,6 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
           {notice.links && <ManualLinks links={notice.links} what={groupName} />}
         </div>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>{plural(data.members.length, "membre", "membres")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-border">
-            {self && (
-              <li className="space-y-2 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">{self.name} (vous)</p>
-                    {self.email && <p className="text-xs text-muted wrap-anywhere">{self.email}</p>}
-                  </div>
-                  {roleControl(self)}
-                </div>
-                <Button variant="ghost" size="sm" className="-ml-2 text-danger hover:bg-danger-bg" onClick={() => leave(self)}>
-                  <LogOut className="h-4 w-4" aria-hidden /> Quitter le groupe
-                </Button>
-              </li>
-            )}
-            {others.map((m) => (
-              <li key={m.id} className="flex flex-wrap items-center gap-2 py-3">
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="font-medium">{m.name}</p>
-                  {m.email && <p className="text-xs text-muted wrap-anywhere">{m.email}</p>}
-                </div>
-                <div className="flex items-center gap-1">
-                  {roleControl(m)}
-                  {data.canManage && (
-                    <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Retirer ${m.name} du groupe`} onClick={() => removeMember(m)}>
-                      <UserMinus className="h-5 w-5" aria-hidden />
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-
       {data.canManage && (
         <Card>
           <CardHeader>
@@ -332,6 +305,51 @@ export default function GroupPage({ params }: { params: Promise<{ id: string }> 
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{plural(data.members.length, "membre", "membres")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="divide-y divide-border">
+            {self && (
+              <li className="space-y-2 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{self.name} (vous)</p>
+                    {self.email && <p className="text-xs text-muted wrap-anywhere">{self.email}</p>}
+                  </div>
+                  {roleControl(self)}
+                </div>
+                {lastLeader && data.canManage && (
+                  <p id="last-leader-hint" className="text-sm text-muted">
+                    Nommez d&apos;abord un autre responsable.
+                  </p>
+                )}
+                <Button variant="ghost" size="sm" className="-ml-2 text-danger hover:bg-danger-bg" onClick={() => leave(self)}>
+                  <LogOut className="h-4 w-4" aria-hidden /> Quitter le groupe
+                </Button>
+              </li>
+            )}
+            {others.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-2 py-3">
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="font-medium">{m.name}</p>
+                  {m.email && <p className="text-xs text-muted wrap-anywhere">{m.email}</p>}
+                </div>
+                <div className="flex items-center gap-1">
+                  {roleControl(m)}
+                  {data.canManage && (
+                    <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Retirer ${m.name} du groupe`} onClick={() => removeMember(m)}>
+                      <UserMinus className="h-5 w-5" aria-hidden />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
 
       <ConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />
     </div>

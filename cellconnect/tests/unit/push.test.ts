@@ -117,3 +117,31 @@ describe("Notifications push web", () => {
     expect(r.deliveries.some((d) => d.channel === "push")).toBe(false);
   });
 });
+
+describe("Adresse ouverte par une notification push", () => {
+  const sent: { url: string }[] = [];
+  const fakeSender: PushSender = {
+    available: true,
+    async send(_t, payload) {
+      sent.push(payload as { url: string });
+      return "ok";
+    },
+  };
+
+  async function pushUrl(data: Record<string, unknown>, key: string) {
+    setPushSender(fakeSender);
+    const store = memoryStore();
+    const u = await makeUser(store, "Daniel", new FakeMailer());
+    await store.insert("push_subscriptions", { user_id: u.userId, endpoint: "https://push.test/x", p256dh: "p", auth: "a", user_agent: null, disabled_at: null, last_error: null });
+    await notify(store, { userId: u.userId, orgId: u.orgId, type: "reminder", title: "T", body: "B", data, dedupeKey: key, email: true }, new FakeMailer(), NOW);
+    return sent.at(-1)!.url;
+  }
+
+  it("data.url interne (/capture/abc) : la notification ouvre /capture/abc", async () => {
+    expect(await pushUrl({ url: "/capture/abc" }, "h1")).toBe("/capture/abc");
+  });
+
+  it("rappel d'une occurrence : la fiche s'ouvre à la bonne date (?occurrence=)", async () => {
+    expect(await pushUrl({ eventId: "e1", occurrenceStart: "2027-01-20T19:00:00.000Z" }, "h2")).toBe("/evenements/e1?occurrence=2027-01-20T19%3A00%3A00.000Z");
+  });
+});
