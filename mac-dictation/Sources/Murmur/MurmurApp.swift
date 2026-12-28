@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct MurmurApp: App {
-    @StateObject private var state = AppState()
+    @StateObject private var state = AppState.shared
 
     var body: some Scene {
         MenuBarExtra {

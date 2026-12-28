@@ -38,10 +38,15 @@ final class AppState: ObservableObject {
     private var workTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
 
+    /// The one running engine. SwiftUI can build the App value more than once, and two engines would
+    /// download the same model files on top of each other.
+    static let shared = AppState()
+
     /// - Parameter live: false builds an inert state for previews and tests.
     init(live: Bool = true) {
         Pref.registerDefaults()
         guard live else { return }
+        NSLog("Murmur engine started")
 
         history = HistoryStore.load()
         hud = HUDController(state: self)

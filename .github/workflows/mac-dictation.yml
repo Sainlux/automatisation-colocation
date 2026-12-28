@@ -39,8 +39,10 @@ jobs:
           done
           sleep 2
           screencapture -x shots/bureau.png || true
+          pgrep -lx Murmur
           pkill -x Murmur
           grep -q "Murmur model ready" app.log
+          test "$(grep -c "Murmur engine started" app.log)" = 1
 
       - name: Record a French test sentence
         if: ${{ !cancelled() }}
