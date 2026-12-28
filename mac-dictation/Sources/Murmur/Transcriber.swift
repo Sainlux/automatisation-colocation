@@ -33,14 +33,30 @@ actor Transcriber {
             return
         }
 
-        let folder = try await WhisperKit.download(variant: model, downloadBase: Self.modelsDirectory,
-                                                   progressCallback: { onProgress($0.fractionCompleted) })
+        let folder = try await download(model, onProgress: onProgress)
         let ready = try await open(model: model, folder: folder.path)
         // Another model may have been chosen during the download.
         guard wantedModel == model else { throw CancellationError() }
         pipe = ready
         loadedModel = model
         UserDefaults.standard.set(folder.path, forKey: folderKey)
+    }
+
+    /// The library sometimes fails while filing a finished 1 GB file. Files already complete are
+    /// kept between attempts, so trying again only fetches what is missing.
+    private func download(_ model: String, onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        var attempt = 1
+        while true {
+            do {
+                return try await WhisperKit.download(variant: model, downloadBase: Self.modelsDirectory,
+                                                     progressCallback: { onProgress($0.fractionCompleted) })
+            } catch {
+                NSLog("Murmur download attempt \(attempt) failed: \(error)")
+                guard attempt < 3, wantedModel == model, !Task.isCancelled else { throw error }
+                attempt += 1
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private func open(model: String, folder: String) async throws -> WhisperKit {

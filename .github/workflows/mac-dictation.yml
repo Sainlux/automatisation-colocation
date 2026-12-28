@@ -30,7 +30,7 @@ jobs:
       - name: Launch the app and wait until its speech model is loaded
         run: |
           mkdir -p shots
-          trap 'grep Murmur app.log || true' EXIT
+          trap 'grep Murmur app.log | cut -c1-400; find "$HOME/Library/Application Support/Murmur/models" -type f -size +1M -exec ls -l {} + || true' EXIT
           open --stderr "$PWD/app.log" build/Murmur.app
           for i in $(seq 100); do
             sleep 6
@@ -43,6 +43,7 @@ jobs:
           grep -q "Murmur model ready" app.log
 
       - name: Record a French test sentence
+        if: ${{ !cancelled() }}
         run: |
           say -v '?' | grep fr_
           VOICE=$(say -v '?' | grep fr_FR | head -1 | sed -E 's/ +fr_FR.*//')
