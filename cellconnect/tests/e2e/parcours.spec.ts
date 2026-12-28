@@ -46,6 +46,15 @@ test("un visiteur non connecté est redirigé et l'API refuse l'accès", async (
   expect(r.status()).toBe(401);
 });
 
+test("la page de connexion est mise en forme (styles Tailwind générés)", async ({ page }) => {
+  await page.goto("/connexion");
+  const submit = page.getByRole("button", { name: "Se connecter" });
+  // Sans Tailwind, le bouton garde le fond par défaut du navigateur et le logo n'a pas de taille.
+  await expect.poll(() => submit.evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe("0px");
+  const logo = page.locator("svg").first();
+  expect((await logo.boundingBox())!.width).toBeLessThan(120);
+});
+
 test("parcours complet : inscription → capture → validation → conflit → calendrier → résolution", async ({ page }, info) => {
   const email = `e2e-${info.project.name}-${Date.now()}@exemple.ch`;
   await signup(page, "Daniel E2E", email);
