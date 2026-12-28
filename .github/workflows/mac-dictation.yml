@@ -30,7 +30,7 @@ jobs:
       - name: Launch the app and wait until its speech model is loaded
         run: |
           mkdir -p shots
-          trap 'grep Murmur app.log | cut -c1-400; find "$HOME/Library/Application Support/Murmur/models" -type f -size +1M -exec ls -l {} + || true' EXIT
+          trap 'grep Murmur app.log || true' EXIT
           open --stderr "$PWD/app.log" build/Murmur.app
           for i in $(seq 100); do
             sleep 6
@@ -65,14 +65,6 @@ jobs:
           swift test --skip-build --disable-sandbox --filter transcribesFrenchSpeech
         env:
           MURMUR_SPEECH: ${{ runner.temp }}/phrase.wav
-
-      - name: Print screens (temporary)
-        if: always()
-        run: |
-          for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 60 -Z 900 "$f" --out /tmp/s.jpg >/dev/null
-            echo "SHOT $(basename "$f") $(base64 -i /tmp/s.jpg | tr -d '\n')"
-          done
 
       - uses: actions/upload-artifact@v4
         if: always()

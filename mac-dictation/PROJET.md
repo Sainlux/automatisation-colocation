@@ -23,7 +23,7 @@ et sans abonnement**.
 1. On **maintient ⌥ Option + Espace** (dans n'importe quelle app) et on parle.
 2. On **relâche** : Murmur transcrit la voix avec **Whisper**, un modèle de reconnaissance vocale
    installé sur le Mac (téléchargé une seule fois, environ 1,6 Go).
-3. Si le **nettoyage** est activé, le texte passe par une IA locale (Apple Intelligence, ou Ollama)
+3. Si le **nettoyage** est activé (il l'est d'office si le Mac a Apple Intelligence), le texte passe par une IA locale (Apple Intelligence, ou Ollama)
    qui enlève les hésitations, corrige la ponctuation et applique les auto-corrections.
 4. Le texte final est **collé automatiquement** à l'endroit du curseur. Le presse-papiers est remis
    comme avant.
@@ -69,10 +69,15 @@ l'historique.
 
 ## Où en est le projet
 
-- ✅ L'app est écrite et **se compile sans erreur** sur un Mac (vérifié par GitHub avec Xcode 26.6).
-- ✅ Un aperçu interactif montre l'interface.
-- ⏳ **Pas encore testée en vrai** sur un Mac : le premier lancement servira de test
-  (micro, raccourci, collage, nettoyage).
+Vérifié automatiquement sur un Mac de GitHub, à chaque modification :
+
+- ✅ L'app se construit, se lance et charge son modèle vocal.
+- ✅ Une phrase en français (voix de synthèse) est transcrite correctement, même **sans internet**.
+- ✅ Chaque écran est dessiné en image (fichier `Murmur-ecrans`, à côté de l'app).
+
+Pas encore testé, seul un vrai Mac le permet :
+
+- ⏳ Le micro, le raccourci, le collage dans les autres apps et le nettoyage.
 
 ## Prochaines étapes possibles
 
