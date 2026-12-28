@@ -27,14 +27,20 @@ jobs:
       - name: Build Murmur.app
         run: ./scripts/build-app.sh
 
-      - name: Launch the app and check it stays open
+      - name: Launch the app and wait until its speech model is loaded
         run: |
-          open build/Murmur.app
-          sleep 20
-          pgrep -x Murmur
           mkdir -p shots
+          trap 'grep Murmur app.log || true' EXIT
+          open --stderr "$PWD/app.log" build/Murmur.app
+          for i in $(seq 100); do
+            sleep 6
+            pgrep -x Murmur >/dev/null
+            grep -qE "Murmur model (ready|error)" app.log && break
+          done
+          sleep 2
           screencapture -x shots/bureau.png || true
           pkill -x Murmur
+          grep -q "Murmur model ready" app.log
 
       - name: Record a French test sentence
         run: |
@@ -44,6 +50,7 @@ jobs:
             "La réunion de mercredi est confirmée avec les locataires."
 
       - name: Tests (real transcription, screens drawn to PNG)
+        if: ${{ !cancelled() }}
         run: swift test
         env:
           MURMUR_SPEECH: ${{ runner.temp }}/phrase.wav

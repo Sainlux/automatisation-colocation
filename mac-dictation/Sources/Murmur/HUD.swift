@@ -3,11 +3,17 @@ import SwiftUI
 
 /// A short message shown in the pill once a dictation is over (or could not start).
 struct HUDNotice: Equatable {
-    enum Kind { case info, warning }
+    enum Kind { case info, copied, warning }
     var text: String
     var kind: Kind
 
-    var symbol: String { kind == .info ? "doc.on.clipboard" : "exclamationmark.triangle.fill" }
+    var symbol: String {
+        switch kind {
+        case .info: "info.circle"
+        case .copied: "doc.on.clipboard"
+        case .warning: "exclamationmark.triangle.fill"
+        }
+    }
 }
 
 /// A small floating pill at the bottom of the screen that shows recording / processing state.
@@ -17,9 +23,11 @@ struct HUDNotice: Equatable {
 final class HUDController {
     private let panel: NSPanel
     private let model = HUDModel()
+    private weak var state: AppState?
     private var hideTask: Task<Void, Never>?
 
     init(state: AppState) {
+        self.state = state
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: HUDView.panelSize),
                         styleMask: [.nonactivatingPanel, .borderless],
                         backing: .buffered, defer: true)
@@ -51,8 +59,11 @@ final class HUDController {
         hideTask = Task { [weak self] in
             // Warnings are longer to read than confirmations.
             try? await Task.sleep(for: .seconds(kind == .warning ? 3.5 : 2))
-            guard !Task.isCancelled else { return }
-            self?.panel.orderOut(nil)
+            guard !Task.isCancelled, let self else { return }
+            switch self.state?.phase {
+            case .transcribing, .cleaning: self.model.notice = nil // back to the work in progress
+            default: self.panel.orderOut(nil)
+            }
         }
         NSAccessibility.post(element: panel, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

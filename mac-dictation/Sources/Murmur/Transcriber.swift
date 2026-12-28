@@ -6,6 +6,7 @@ import WhisperKit
 actor Transcriber {
     private var pipe: WhisperKit?
     private(set) var loadedModel: String?
+    private var wantedModel: String?
 
     static var modelsDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -16,6 +17,7 @@ actor Transcriber {
 
     /// - Parameter onProgress: download progress, 0…1. Not called when the model is already on disk.
     func load(model: String, onProgress: @escaping @Sendable (Double) -> Void) async throws {
+        wantedModel = model
         if loadedModel == model, pipe != nil { return }
         pipe = nil
         loadedModel = nil
@@ -25,6 +27,7 @@ actor Transcriber {
         if let saved = UserDefaults.standard.string(forKey: folderKey),
            FileManager.default.fileExists(atPath: saved),
            let ready = try? await open(model: model, folder: saved) {
+            guard wantedModel == model else { throw CancellationError() }
             pipe = ready
             loadedModel = model
             return
@@ -32,7 +35,10 @@ actor Transcriber {
 
         let folder = try await WhisperKit.download(variant: model, downloadBase: Self.modelsDirectory,
                                                    progressCallback: { onProgress($0.fractionCompleted) })
-        pipe = try await open(model: model, folder: folder.path)
+        let ready = try await open(model: model, folder: folder.path)
+        // Another model may have been chosen during the download.
+        guard wantedModel == model else { throw CancellationError() }
+        pipe = ready
         loadedModel = model
         UserDefaults.standard.set(folder.path, forKey: folderKey)
     }

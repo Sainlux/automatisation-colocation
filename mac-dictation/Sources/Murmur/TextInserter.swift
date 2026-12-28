@@ -20,10 +20,21 @@ enum TextInserter {
     @discardableResult
     static func insert(_ text: String, autoPaste: Bool, restoreClipboard: Bool) -> Bool {
         let pb = NSPasteboard.general
-        let previous = pb.string(forType: .string)
-        copy(text)
+        guard autoPaste, hasAccessibility else {
+            copy(text)
+            return false
+        }
 
-        guard autoPaste, hasAccessibility else { return false }
+        // Everything on the clipboard (images, files, styled text), not only its plain text.
+        let previous: [NSPasteboardItem] = !restoreClipboard ? [] : (pb.pasteboardItems ?? []).map { old in
+            let item = NSPasteboardItem()
+            for type in old.types {
+                if let data = old.data(forType: type) { item.setData(data, forType: type) }
+            }
+            return item
+        }
+        copy(text)
+        let ours = pb.changeCount
 
         let source = CGEventSource(stateID: .combinedSessionState)
         let vKey: CGKeyCode = 9 // kVK_ANSI_V
@@ -34,10 +45,12 @@ enum TextInserter {
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
 
-        if restoreClipboard, let previous {
+        if !previous.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 // Only restore if nothing else touched the clipboard meanwhile.
-                if pb.string(forType: .string) == text { copy(previous) }
+                guard pb.changeCount == ours else { return }
+                pb.clearContents()
+                pb.writeObjects(previous)
             }
         }
         return true

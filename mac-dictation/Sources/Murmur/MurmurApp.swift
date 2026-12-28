@@ -33,7 +33,7 @@ struct MenuContent: View {
         case .transcribing, .cleaning:
             Button("Annuler la dictée") { state.cancel() }
         case .error where !state.modelReady:
-            Button("Réessayer") { Task { await state.loadModel() } }
+            Button("Réessayer") { state.loadModel() }
         default:
             Button("Commencer une dictée") { state.toggleFromMenu() }
                 .disabled(state.phase == .loadingModel)
@@ -65,6 +65,7 @@ struct MenuContent: View {
     private var statusLine: String {
         let key = HotkeyPreset(rawValue: hotkey)?.label ?? ""
         return switch state.phase {
+        case .error where !state.modelReady: "Modèle vocal non chargé"
         case .error, .loadingModel: state.modelReady ? "Prêt" : "Modèle vocal : \(state.modelStatus)"
         case .idle where state.hotkeyTaken: "Raccourci \(key) déjà pris par une autre app"
         case .idle: "\(mode == RecordMode.hold.rawValue ? "Maintenez" : "Appuyez sur") \(key) pour dicter"

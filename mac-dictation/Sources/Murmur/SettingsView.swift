@@ -57,14 +57,14 @@ struct GeneralSettings: View {
                     ForEach(WhisperModel.allCases) { Text($0.label).tag($0.rawValue) }
                 }
                 .disabled(!canChangeModel)
-                .onChange(of: model) { Task { await state.loadModel() } }
+                .onChange(of: model) { state.loadModel() }
                 HStack {
                     Text(state.modelStatus).foregroundStyle(.secondary)
                     Spacer()
                     if state.phase == .loadingModel {
                         ProgressView(value: state.downloadProgress).frame(width: 140)
                     } else if !state.modelReady {
-                        Button("Réessayer") { Task { await state.loadModel() } }
+                        Button("Réessayer") { state.loadModel() }
                     }
                 }
             }
@@ -88,7 +88,7 @@ struct GeneralSettings: View {
     /// Swapping the model mid-dictation would lose what is being said.
     private var canChangeModel: Bool {
         switch state.phase {
-        case .idle, .error: true
+        case .idle, .error, .loadingModel: true
         default: false
         }
     }

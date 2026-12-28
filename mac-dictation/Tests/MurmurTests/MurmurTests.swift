@@ -15,7 +15,7 @@ func tidyRemovesOnlyWhisperNoise(input: String, expected: String) {
     #expect(Transcriber.tidy(input) == expected)
 }
 
-/// Real speech through the real model. MURMUR_SPEECH is a 16 kHz mono file saying the sentence below.
+/// Real speech through the model installed by default. MURMUR_SPEECH is a 16 kHz mono file saying the sentence below.
 @Test(.enabled(if: env["MURMUR_SPEECH"] != nil))
 func transcribesFrenchSpeech() async throws {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: try #require(env["MURMUR_SPEECH"])))
@@ -25,7 +25,7 @@ func transcribesFrenchSpeech() async throws {
     let samples = Array(UnsafeBufferPointer(start: try #require(buffer.floatChannelData)[0],
                                             count: Int(buffer.frameLength)))
     let transcriber = Transcriber()
-    try await transcriber.load(model: WhisperModel.base.rawValue) { _ in }
+    try await transcriber.load(model: WhisperModel.turbo.rawValue) { _ in }
     let text = try await transcriber.transcribe(samples, language: "fr")
     print("TRANSCRIPTION: \(text)")
     #expect(text.lowercased().contains("réunion"))
@@ -46,7 +46,9 @@ func drawScreens() async throws {
         return s
     }
     func draw(_ name: String, _ size: NSSize?, _ view: some View, dark: Bool = false) async throws {
-        let host = NSHostingView(rootView: view.environment(\.locale, Locale(identifier: "fr_FR")))
+        let host = NSHostingView(rootView: view
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.locale, Locale(identifier: "fr_FR")))
         host.frame.size = size ?? host.fittingSize
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

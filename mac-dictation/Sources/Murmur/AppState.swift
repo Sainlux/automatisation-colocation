@@ -36,6 +36,7 @@ final class AppState: ObservableObject {
     private var hud: HUDController!
     private var welcome: WelcomeController!
     private var workTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
 
     /// - Parameter live: false builds an inert state for previews and tests.
     init(live: Bool = true) {
@@ -56,19 +57,27 @@ final class AppState: ObservableObject {
         HotkeyManager.shared.onRelease = { [weak self] in
             MainActor.assumeIsolated { self?.hotkeyReleased() }
         }
+        recorder.onInterrupted = { [weak self] in
+            MainActor.assumeIsolated {
+                // The microphone is gone: keep what was already said.
+                if self?.phase == .recording { self?.stopRecording() }
+            }
+        }
         reloadHotkey()
         refreshPermissions()
 
         Task {
             // First launch: explain each permission before macOS asks for it.
             if !Pref.d.bool(forKey: Pref.welcomed) { welcome.show() }
-            await loadModel()
+            loadModel()
         }
     }
 
     // MARK: Setup
 
     func reloadHotkey() {
+        // The old shortcut's key-up will never arrive.
+        if phase == .recording, mode == .hold { stopRecording() }
         hotkeyTaken = !HotkeyManager.shared.register(Pref.currentHotkey)
     }
 
@@ -106,7 +115,13 @@ final class AppState: ObservableObject {
         SystemSettings.open(.accessibility)
     }
 
-    func loadModel() async {
+    /// Loads the chosen model; choosing another one replaces a load still in progress.
+    func loadModel() {
+        loadTask?.cancel()
+        loadTask = Task { await openModel() }
+    }
+
+    private func openModel() async {
         let model = Pref.d.string(forKey: Pref.whisperModel) ?? WhisperModel.turbo.rawValue
         phase = .loadingModel
         modelReady = false
@@ -114,15 +129,21 @@ final class AppState: ObservableObject {
         do {
             try await transcriber.load(model: model) { [weak self] value in
                 Task { @MainActor in
-                    guard let self, self.phase == .loadingModel else { return }
+                    guard let self, self.phase == .loadingModel,
+                          Pref.d.string(forKey: Pref.whisperModel) == model else { return }
                     self.downloadProgress = value < 1 ? value : nil
                 }
             }
+            guard !Task.isCancelled else { return }
             modelReady = true
             phase = .idle
+            NSLog("Murmur model ready: \(model)")
         } catch {
+            guard !Task.isCancelled else { return }
             NSLog("Murmur model error: \(error)")
-            phase = .error("Le modèle vocal n'a pas pu être chargé. Vérifiez la connexion internet, puis réessayez.")
+            phase = .error((error as NSError).domain == NSURLErrorDomain
+                ? "Le téléchargement a échoué. Vérifiez la connexion internet, puis réessayez."
+                : "Le modèle vocal n'a pas pu être chargé. Réessayez, ou choisissez une autre qualité dans Réglages › Général.")
         }
         downloadProgress = nil
     }
@@ -141,13 +162,13 @@ final class AppState: ObservableObject {
             startRecording()
         case .error:
             hud.flash("Modèle vocal absent : nouvel essai en cours")
-            Task { await loadModel() }
+            loadModel()
         case .recording:
             if mode == .toggle { stopRecording() }
         case .loadingModel:
             hud.flash("Le modèle vocal n'est pas encore prêt")
         case .transcribing, .cleaning:
-            break
+            hud.flash("Un instant, la dictée précédente se termine", .info)
         }
     }
 
@@ -233,13 +254,17 @@ final class AppState: ObservableObject {
             return
         }
 
-        var cleaned: String?
+        // Saved before cleanup, so cancelling a slow cleanup does not lose the words.
+        var item = HistoryItem(raw: raw)
+        history = Array(([item] + history).prefix(HistoryStore.limit))
+        HistoryStore.save(history)
+
         var cleanupFailed = false
         let provider = CleanupProvider(rawValue: d.string(forKey: Pref.cleanupProvider) ?? "") ?? .off
         if provider != .off {
             phase = .cleaning
             do {
-                cleaned = try await Cleaner.clean(
+                item.cleaned = try await Cleaner.clean(
                     raw, provider: provider,
                     style: CleanupStyle(rawValue: d.string(forKey: Pref.cleanupStyle) ?? "") ?? .clean,
                     customPrompt: d.string(forKey: Pref.customPrompt) ?? "",
@@ -254,9 +279,10 @@ final class AppState: ObservableObject {
         }
         guard !Task.isCancelled else { return }
 
-        let item = HistoryItem(raw: raw, cleaned: cleaned)
-        history = Array(([item] + history).prefix(HistoryStore.limit))
-        HistoryStore.save(history)
+        if item.cleaned != nil, let i = history.firstIndex(where: { $0.id == item.id }) {
+            history[i] = item
+            HistoryStore.save(history)
+        }
         phase = .idle
 
         if welcome.isInFront {
@@ -272,7 +298,7 @@ final class AppState: ObservableObject {
         switch (pasted, cleanupFailed) {
         case (true, false): hud.hide()
         case (true, true): hud.flash("Nettoyage impossible : texte brut collé")
-        case (false, false): hud.flash("Texte copié : collez-le avec ⌘V", .info)
+        case (false, false): hud.flash("Texte copié : collez-le avec ⌘V", .copied)
         case (false, true): hud.flash("Nettoyage impossible : texte brut copié, collez avec ⌘V")
         }
     }

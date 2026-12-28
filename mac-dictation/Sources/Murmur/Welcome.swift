@@ -22,6 +22,8 @@ final class WelcomeController {
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
+            // Sized first: centring an empty window leaves it hanging off the screen.
+            if let view = w.contentView { w.setContentSize(view.fittingSize) }
             w.center()
             window = w
         }
@@ -37,6 +39,8 @@ struct WelcomeView: View {
     @AppStorage(Pref.hotkey) private var hotkey = HotkeyPreset.optionSpace.rawValue
     @AppStorage(Pref.recordMode) private var mode = RecordMode.hold.rawValue
     @AppStorage(Pref.cleanupProvider) private var provider = CleanupProvider.off.rawValue
+
+    @State private var askedToPaste = false
 
     private var canDictate: Bool { state.micAccess == .granted && state.modelReady }
     private var allSet: Bool { canDictate && state.canPaste }
@@ -59,9 +63,13 @@ struct WelcomeView: View {
                          action: state.micAccess == .denied ? "Ouvrir les réglages" : "Autoriser",
                          perform: state.requestMicrophone)
                 SetupRow(symbol: "text.cursor", title: "Accessibilité",
-                         detail: "Pour coller le texte à votre place. Activez Murmur dans la liste.",
-                         done: state.canPaste, action: "Autoriser",
-                         perform: state.requestPasting)
+                         detail: askedToPaste
+                             ? "Activez Murmur dans la liste. S'il y est déjà, retirez-le avec « − », puis rajoutez-le."
+                             : "Pour coller le texte à votre place. Activez Murmur dans la liste.",
+                         done: state.canPaste, action: "Autoriser") {
+                    askedToPaste = true
+                    state.requestPasting()
+                }
                 modelRow
                 if Cleaner.appleAvailability == nil {
                     Toggle(isOn: cleanupOn) {
@@ -105,7 +113,7 @@ struct WelcomeView: View {
     @ViewBuilder private var modelRow: some View {
         if case .error = state.phase, !state.modelReady {
             SetupRow(symbol: "waveform", title: "Modèle vocal", detail: state.modelStatus,
-                     done: false, action: "Réessayer") { Task { await state.loadModel() } }
+                     done: false, action: "Réessayer") { state.loadModel() }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -123,6 +131,7 @@ struct WelcomeView: View {
     private var trial: some View {
         let key = HotkeyPreset(rawValue: hotkey)?.label ?? ""
         let hint = !canDictate ? "Vous pourrez essayer ici dès que le micro et le modèle seront prêts."
+            : state.hotkeyTaken ? "Le raccourci \(key) est déjà pris par une autre app. Choisissez-en un autre dans Réglages › Général."
             : mode == RecordMode.hold.rawValue ? "Maintenez \(key), dites une phrase, puis relâchez."
             : "Appuyez sur \(key), dites une phrase, puis appuyez à nouveau."
         return Text(state.trialText.isEmpty ? hint : state.trialText)
@@ -175,7 +184,7 @@ struct DoneMark: View {
     var body: some View {
         Image(systemName: "checkmark.circle.fill")
             .font(.system(size: 18))
-            .foregroundStyle(.green)
+            .foregroundStyle(Color(red: 0.12, green: 0.54, blue: 0.23))
             .accessibilityLabel("Prêt")
     }
 }

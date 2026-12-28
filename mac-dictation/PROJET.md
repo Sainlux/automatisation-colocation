@@ -10,7 +10,7 @@ et sans abonnement**.
 
 ## Pourquoi ce projet
 
-- **Gagner du temps** : parler est environ trois fois plus rapide que taper. Comptes rendus de réunion,
+- **Gagner du temps** : on parle plus vite qu'on ne tape. Comptes rendus de réunion,
   mails aux locataires, notes, messages… on dicte au lieu d'écrire.
 - **Un texte propre directement** : une dictée brute est pleine de « euh », de répétitions et de
   corrections (« mardi, non attends, mercredi »). Murmur nettoie tout ça avant de coller le texte.
@@ -28,12 +28,15 @@ et sans abonnement**.
 4. Le texte final est **collé automatiquement** à l'endroit du curseur. Le presse-papiers est remis
    comme avant.
 
-Une petite barre noire en bas de l'écran indique l'état : « Listening… », « Transcribing… »,
-« Cleaning up… ». Une icône d'onde sonore dans la barre des menus donne accès aux réglages et à
+Une petite pastille noire en bas de l'écran montre l'onde de la voix et la durée, puis
+« Transcription… » et « Nettoyage… ». Si l'onde reste plate, le micro n'entend rien. Une icône d'onde sonore dans la barre des menus donne accès aux réglages et à
 l'historique.
 
 ## Ce que l'app sait faire
 
+- Tout est **en français** : menu, réglages, messages.
+- Un **guide au premier lancement** : micro, accessibilité, téléchargement du modèle avec sa
+  progression, puis une zone pour essayer. On le retrouve dans le menu, « Guide de démarrage… ».
 - Raccourci au choix (⌥ Espace par défaut), en mode « maintenir pour parler » ou « appuyer pour
   démarrer / appuyer pour arrêter ».
 - Choix du modèle (rapide, équilibré ou meilleure qualité) et de la langue (français, anglais,
@@ -60,9 +63,9 @@ l'historique.
    la glisser dans **Applications**.
 2. L'app n'est pas signée par Apple : la première fois, ouvrir **Terminal** et coller
    `xattr -cr /Applications/Murmur.app && open /Applications/Murmur.app`
-3. Autoriser le **micro**, puis **Réglages Système › Confidentialité et sécurité › Accessibilité ›
-   Murmur** (pour que l'app puisse coller le texte).
-4. Attendre le téléchargement du modèle (flèche ↓ dans la barre des menus), puis dicter avec ⌥ Espace.
+3. Suivre la fenêtre de bienvenue : autoriser le **micro**, puis l'**Accessibilité** (pour que l'app
+   puisse coller le texte), et attendre la fin du téléchargement du modèle.
+4. Essayer dans cette même fenêtre avec ⌥ Espace, puis dicter dans n'importe quelle app.
 
 ## Où en est le projet
 
@@ -74,7 +77,7 @@ l'historique.
 ## Prochaines étapes possibles
 
 - Premier essai sur le Mac et correction de ce qui ne marche pas.
-- Une vraie icône d'application.
+- Échap pour annuler une dictée en cours.
 - Des « modes » par application (ex. style E-mail automatique dans Mail).
 - Signature et notarisation Apple, pour éviter la commande Terminal à l'installation
   (nécessite un compte développeur Apple, 99 $/an).

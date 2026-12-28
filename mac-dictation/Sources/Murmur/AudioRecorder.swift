@@ -15,9 +15,28 @@ final class AudioRecorder {
 
     /// Called (on the audio thread) with a 0…1 input level, for the HUD meter.
     var onLevel: ((Float) -> Void)?
+    /// Called on the main thread when the microphone disappears and no other can take over.
+    var onInterrupted: (() -> Void)?
+
+    private var recording = false
+
+    init() {
+        // Plugging or unplugging a microphone stops the engine: carry on with the new default one.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                               object: engine, queue: .main) { [weak self] _ in
+            guard let self, self.recording, !self.engine.isRunning else { return }
+            self.engine.inputNode.removeTap(onBus: 0)
+            do { try self.listen() } catch { self.onInterrupted?() }
+        }
+    }
 
     func start() throws {
         lock.lock(); samples.removeAll(keepingCapacity: true); lock.unlock()
+        try listen()
+        recording = true
+    }
+
+    private func listen() throws {
 
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
@@ -31,11 +50,17 @@ final class AudioRecorder {
             self?.process(buffer)
         }
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0) // a second tap on the next try would crash
+            throw error
+        }
     }
 
     /// Stops recording and returns the captured 16 kHz samples.
     func stop() -> [Float] {
+        recording = false
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         lock.lock(); defer { lock.unlock() }

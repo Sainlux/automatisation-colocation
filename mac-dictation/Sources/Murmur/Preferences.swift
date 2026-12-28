@@ -24,7 +24,8 @@ enum Pref {
             language: "auto",
             hotkey: HotkeyPreset.optionSpace.rawValue,
             recordMode: RecordMode.hold.rawValue,
-            cleanupProvider: CleanupProvider.off.rawValue,
+            // On from the start when the Mac can do it by itself.
+            cleanupProvider: (Cleaner.appleAvailability == nil ? CleanupProvider.apple : .off).rawValue,
             cleanupStyle: CleanupStyle.clean.rawValue,
             customPrompt: CleanupStyle.clean.prompt,
             vocabulary: "",
