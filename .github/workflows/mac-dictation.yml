@@ -1,0 +1,35 @@
+name: Build Murmur (Mac app)
+
+on:
+  push:
+    paths:
+      - "mac-dictation/**"
+      - ".github/workflows/mac-dictation.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mac-dictation
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode available
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          swift --version
+
+      - name: Build Murmur.app
+        run: ./scripts/build-app.sh
+
+      - name: Zip the app
+        run: ditto -c -k --keepParent build/Murmur.app build/Murmur.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Murmur-mac-app
+          path: mac-dictation/build/Murmur.zip
