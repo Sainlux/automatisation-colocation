@@ -12,7 +12,8 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
-    func register(_ preset: HotkeyPreset) {
+    /// Returns false when another app already owns the shortcut.
+    func register(_ preset: HotkeyPreset) -> Bool {
         unregister()
         installHandlerIfNeeded()
         let id = EventHotKeyID(signature: OSType(0x4D52_4D52), id: 1) // "MRMR"
@@ -21,6 +22,7 @@ final class HotkeyManager {
         if status != noErr {
             NSLog("Murmur: could not register hotkey \(preset.label) (status \(status)) — it may be used by another app.")
         }
+        return status == noErr
     }
 
     func unregister() {

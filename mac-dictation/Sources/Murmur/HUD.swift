@@ -1,33 +1,42 @@
 import AppKit
 import SwiftUI
 
+/// A short message shown in the pill once a dictation is over (or could not start).
+struct HUDNotice: Equatable {
+    enum Kind { case info, warning }
+    var text: String
+    var kind: Kind
+
+    var symbol: String { kind == .info ? "doc.on.clipboard" : "exclamationmark.triangle.fill" }
+}
+
 /// A small floating pill at the bottom of the screen that shows recording / processing state.
 /// It is a non-activating panel so it never steals focus from the app you are dictating into.
+/// It appears and disappears instantly on purpose: it answers a key press made many times a day.
 @MainActor
 final class HUDController {
     private let panel: NSPanel
-    private let flashText = FlashText()
+    private let model = HUDModel()
     private var hideTask: Task<Void, Never>?
 
     init(state: AppState) {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 52),
+        panel = NSPanel(contentRect: NSRect(origin: .zero, size: HUDView.panelSize),
                         styleMask: [.nonactivatingPanel, .borderless],
                         backing: .buffered, defer: true)
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false // drawn in SwiftUI: the pill changes width
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: HUDView(flash: flashText).environmentObject(state))
+        panel.contentView = NSHostingView(rootView: HUDView(model: model).environmentObject(state))
     }
 
     func show() {
         hideTask?.cancel()
-        flashText.text = nil
-        position()
-        panel.orderFrontRegardless()
+        model.notice = nil
+        present()
     }
 
     func hide() {
@@ -35,79 +44,102 @@ final class HUDController {
         panel.orderOut(nil)
     }
 
-    func flash(_ message: String, seconds: Double = 2.0) {
-        flashText.text = message
-        position()
-        panel.orderFrontRegardless()
+    func flash(_ text: String, _ kind: HUDNotice.Kind = .warning) {
+        model.notice = HUDNotice(text: text, kind: kind)
+        present()
         hideTask?.cancel()
-        hideTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, let self else { return }
-            self.flashText.text = nil
-            self.panel.orderOut(nil)
+        hideTask = Task { [weak self] in
+            // Warnings are longer to read than confirmations.
+            try? await Task.sleep(for: .seconds(kind == .warning ? 3.5 : 2))
+            guard !Task.isCancelled else { return }
+            self?.panel.orderOut(nil)
         }
+        NSAccessibility.post(element: panel, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    private func position() {
-        guard let screen = NSScreen.main else { return }
-        let f = screen.visibleFrame
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.minY + 40))
+    private func present() {
+        if let frame = NSScreen.main?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + 20))
+        }
+        panel.orderFrontRegardless()
     }
 }
 
-final class FlashText: ObservableObject {
-    @Published var text: String?
+@MainActor
+final class HUDModel: ObservableObject {
+    @Published var notice: HUDNotice?
 }
 
 struct HUDView: View {
+    static let panelSize = NSSize(width: 480, height: 88)
+
     @EnvironmentObject var state: AppState
-    @ObservedObject var flash: FlashText
+    @ObservedObject var model: HUDModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let message = flash.text {
-                Image(systemName: "info.circle")
-                Text(message).lineLimit(1)
-            } else {
-                switch state.phase {
-                case .recording:
-                    Circle().fill(.red).frame(width: 10, height: 10)
-                    LevelBars(level: state.level)
-                    Text("Listening…")
-                case .transcribing:
-                    ProgressView().controlSize(.small)
-                    Text("Transcribing…")
-                case .cleaning:
-                    ProgressView().controlSize(.small)
-                    Text("Cleaning up…")
-                default:
-                    EmptyView()
+        content
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+            .background(Capsule().fill(Color(white: 0.09).opacity(0.94)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.16)))
+            .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
+            .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+    }
+
+    @ViewBuilder private var content: some View {
+        if let notice = model.notice {
+            HStack(spacing: 9) {
+                Image(systemName: notice.symbol)
+                    .foregroundStyle(notice.kind == .warning ? Color.yellow : .white)
+                Text(notice.text)
+            }
+        } else {
+            switch state.phase {
+            case .recording:
+                HStack(spacing: 12) {
+                    Circle().fill(.red).frame(width: 9, height: 9)
+                    Waveform(levels: state.levels)
+                    Text(state.recordingStartedAt, style: .timer)
+                        .monospacedDigit()
+                        .frame(minWidth: 34, alignment: .trailing)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Murmur vous écoute")
+            case .transcribing:
+                working("Transcription…")
+            case .cleaning:
+                working("Nettoyage…")
+            default:
+                EmptyView()
             }
         }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .frame(width: 260, height: 44)
-        .background(Capsule().fill(Color.black.opacity(0.82)))
-        .frame(width: 260, height: 52)
+    }
+
+    private func working(_ label: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+            Text(label)
+        }
     }
 }
 
-struct LevelBars: View {
-    var level: Float
-    private let weights: [Float] = [0.5, 0.8, 1.0, 0.8, 0.5]
+/// The last couple of seconds of microphone level, newest on the right.
+/// A flat line tells you at a glance that the microphone hears nothing.
+struct Waveform: View {
+    var levels: [Float]
 
     var body: some View {
         HStack(spacing: 3) {
-            ForEach(weights.indices, id: \.self) { i in
+            ForEach(levels.indices, id: \.self) { i in
                 Capsule()
                     .fill(.white)
-                    .frame(width: 3, height: CGFloat(4 + 18 * min(1, level * weights[i])))
+                    .frame(width: 3, height: 3 + 21 * CGFloat(min(1, levels[i])))
             }
         }
-        .frame(height: 22)
-        .animation(.easeOut(duration: 0.08), value: level)
+        .frame(height: 24)
     }
 }

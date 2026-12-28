@@ -1,16 +1,14 @@
-import AVFoundation
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject var state: AppState
-
     var body: some View {
         TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            CleanupSettings().tabItem { Label("Cleanup", systemImage: "wand.and.stars") }
-            HistoryView().tabItem { Label("History", systemImage: "clock") }
+            GeneralSettings().tabItem { Label("Général", systemImage: "gearshape") }
+            CleanupSettings().tabItem { Label("Nettoyage", systemImage: "wand.and.stars") }
+            HistoryView().tabItem { Label("Historique", systemImage: "clock") }
         }
-        .frame(width: 560, height: 470)
+        .frame(width: 560, height: 540)
+        .environment(\.locale, Locale(identifier: "fr_FR"))
         .onAppear { NSApp.activate(ignoringOtherApps: true) }
     }
 }
@@ -26,71 +24,86 @@ struct GeneralSettings: View {
     @AppStorage(Pref.autoPaste) private var autoPaste = true
     @AppStorage(Pref.restoreClipboard) private var restoreClipboard = true
     @AppStorage(Pref.playSounds) private var playSounds = true
-    @State private var axTrusted = TextInserter.hasAccessibility
 
     var body: some View {
         Form {
-            Section("Speech recognition (runs on this Mac)") {
-                Picker("Model", selection: $model) {
-                    ForEach(WhisperModel.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                .onChange(of: model) { Task { await state.loadModel() } }
-                Picker("Language", selection: $language) {
-                    ForEach(languages, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                if state.phase == .loadingModel {
-                    HStack { ProgressView().controlSize(.small); Text(state.statusMessage).foregroundStyle(.secondary) }
-                }
-            }
-
-            Section("Shortcut") {
-                Picker("Hotkey", selection: $hotkey) {
+            Section("Dictée") {
+                Picker("Raccourci", selection: $hotkey) {
                     ForEach(HotkeyPreset.allCases) { Text($0.label).tag($0.rawValue) }
                 }
                 .onChange(of: hotkey) { state.reloadHotkey() }
-                Picker("Mode", selection: $mode) {
+                if state.hotkeyTaken {
+                    Label("Ce raccourci est déjà pris par une autre app. Choisissez-en un autre.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                }
+                Picker("Utilisation", selection: $mode) {
                     ForEach(RecordMode.allCases) { Text($0.label).tag($0.rawValue) }
                 }
-            }
-
-            Section("Output") {
-                Toggle("Paste into the active app automatically", isOn: $autoPaste)
-                Toggle("Restore my clipboard after pasting", isOn: $restoreClipboard)
-                Toggle("Play start/stop sounds", isOn: $playSounds)
-            }
-
-            Section("Permissions") {
-                PermissionRow(title: "Microphone", granted: state.micAllowed,
-                              url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-                PermissionRow(title: "Accessibility (needed for auto-paste)", granted: axTrusted,
-                              url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                Button("Re-check permissions") {
-                    axTrusted = TextInserter.hasAccessibility
-                    if !axTrusted { TextInserter.requestAccessibility() }
-                    Task { state.micAllowed = await AudioRecorder.requestPermission() }
+                Picker("Langue parlée", selection: $language) {
+                    ForEach(languages, id: \.code) { Text($0.name).tag($0.code) }
                 }
+                Toggle("Sons au début et à la fin", isOn: $playSounds)
+            }
+
+            Section("Texte") {
+                Toggle("Coller automatiquement là où se trouve le curseur", isOn: $autoPaste)
+                Toggle("Remettre ensuite mon presse-papiers comme avant", isOn: $restoreClipboard)
+                    .disabled(!autoPaste)
+            }
+
+            Section("Modèle vocal") {
+                Picker("Qualité", selection: $model) {
+                    ForEach(WhisperModel.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .disabled(!canChangeModel)
+                .onChange(of: model) { Task { await state.loadModel() } }
+                HStack {
+                    Text(state.modelStatus).foregroundStyle(.secondary)
+                    Spacer()
+                    if state.phase == .loadingModel {
+                        ProgressView(value: state.downloadProgress).frame(width: 140)
+                    } else if !state.modelReady {
+                        Button("Réessayer") { Task { await state.loadModel() } }
+                    }
+                }
+            }
+
+            Section("Autorisations") {
+                PermissionRow(title: "Micro", granted: state.micAccess == .granted,
+                              allow: state.requestMicrophone)
+                PermissionRow(title: "Accessibilité (pour coller le texte)", granted: state.canPaste,
+                              allow: state.requestPasting)
             }
         }
         .formStyle(.grouped)
+        .task {
+            while !Task.isCancelled {
+                state.refreshPermissions()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Swapping the model mid-dictation would lose what is being said.
+    private var canChangeModel: Bool {
+        switch state.phase {
+        case .idle, .error: true
+        default: false
+        }
     }
 }
 
 struct PermissionRow: View {
     let title: String
     let granted: Bool
-    let url: String
+    let allow: () -> Void
 
     var body: some View {
         HStack {
-            Image(systemName: granted ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(granted ? .green : .red)
             Text(title)
             Spacer()
-            if !granted {
-                Button("Open Settings") {
-                    if let u = URL(string: url) { NSWorkspace.shared.open(u) }
-                }
-            }
+            if granted { DoneMark() } else { Button("Autoriser", action: allow) }
         }
     }
 }
@@ -105,29 +118,34 @@ struct CleanupSettings: View {
     @AppStorage(Pref.serverURL) private var serverURL = "http://localhost:11434/v1"
     @AppStorage(Pref.serverModel) private var serverModel = "llama3.2"
 
-    @State private var testInput = "um so I think we should uh meet on tuesday no wait wednesday at like 3pm"
+    @State private var testInput = "euh donc la réunion de mardi, non attends, mercredi à quinze heures est euh confirmée"
     @State private var testOutput = ""
+    @State private var testFailed = false
     @State private var testing = false
 
     var body: some View {
         Form {
-            Section("Cleanup engine") {
-                Picker("Engine", selection: $provider) {
+            Section {
+                Picker("Nettoyer avec", selection: $provider) {
                     ForEach(CleanupProvider.allCases) { Text($0.label).tag($0.rawValue) }
                 }
                 if provider == CleanupProvider.apple.rawValue, let problem = Cleaner.appleAvailability {
-                    Text(problem).font(.callout).foregroundStyle(.orange)
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout)
                 }
                 if provider == CleanupProvider.localLLM.rawValue {
-                    TextField("Server URL", text: $serverURL)
-                    TextField("Model name", text: $serverModel)
-                    Text("Ollama: http://localhost:11434/v1 (run `ollama pull llama3.2`). LM Studio: http://localhost:1234/v1.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    TextField("Adresse du serveur", text: $serverURL)
+                    TextField("Nom du modèle", text: $serverModel)
+                }
+            } footer: {
+                if provider == CleanupProvider.off.rawValue {
+                    Text("Le texte est collé tel que vous l'avez dit, avec les hésitations.")
+                } else if provider == CleanupProvider.localLLM.rawValue {
+                    Text("Ollama : http://localhost:11434/v1, après « ollama pull llama3.2 ». LM Studio : http://localhost:1234/v1.")
                 }
             }
 
             if provider != CleanupProvider.off.rawValue {
-                Section("Style") {
+                Section {
                     Picker("Style", selection: $style) {
                         ForEach(CleanupStyle.allCases) { Text($0.label).tag($0.rawValue) }
                     }
@@ -135,19 +153,26 @@ struct CleanupSettings: View {
                         TextEditor(text: $customPrompt)
                             .font(.body.monospaced())
                             .frame(height: 90)
+                            .accessibilityLabel("Consigne personnalisée")
                     }
-                    TextField("Vocabulary (names, jargon — comma separated)", text: $vocabulary)
+                    TextField("Vocabulaire", text: $vocabulary, prompt: Text("Annecy, Gospel Center…"))
+                } footer: {
+                    Text("Vocabulaire : les noms à bien orthographier, séparés par des virgules.")
                 }
 
-                Section("Try it") {
-                    TextField("Sample transcript", text: $testInput, axis: .vertical)
+                Section("Essayer") {
+                    TextField("Texte dicté", text: $testInput, axis: .vertical)
                     HStack {
-                        Button(testing ? "Running…" : "Run cleanup") { runTest() }
-                            .disabled(testing)
+                        Button("Nettoyer") { runTest() }
+                            .disabled(testing || testInput.isEmpty)
                         if testing { ProgressView().controlSize(.small) }
                     }
                     if !testOutput.isEmpty {
-                        Text(testOutput).textSelection(.enabled)
+                        if testFailed {
+                            Label(testOutput, systemImage: "exclamationmark.triangle.fill")
+                        } else {
+                            Text(testOutput).textSelection(.enabled)
+                        }
                     }
                 }
             }
@@ -166,8 +191,10 @@ struct CleanupSettings: View {
                     style: CleanupStyle(rawValue: style) ?? .clean,
                     customPrompt: customPrompt, vocabulary: vocabulary,
                     serverURL: serverURL, serverModel: serverModel)
+                testFailed = false
             } catch {
-                testOutput = "Error: \(error.localizedDescription)"
+                testOutput = error.localizedDescription
+                testFailed = true
             }
             testing = false
         }
@@ -178,33 +205,56 @@ struct CleanupSettings: View {
 
 struct HistoryView: View {
     @EnvironmentObject var state: AppState
+    @State private var confirmClear = false
 
     var body: some View {
-        VStack(alignment: .leading) {
-            if state.history.isEmpty {
-                ContentUnavailableView("No dictations yet", systemImage: "waveform",
-                                       description: Text("Hold your hotkey and start speaking."))
-            } else {
-                List(state.history) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(item.date, style: .date) + Text(" ") + Text(item.date, style: .time)
-                            Spacer()
-                            Button("Copy") { TextInserter.copy(item.text) }
-                            if item.cleaned != nil {
-                                Button("Copy raw") { TextInserter.copy(item.raw) }
-                            }
-                        }
-                        .font(.caption).foregroundStyle(.secondary)
-                        Text(item.text).textSelection(.enabled)
-                    }
-                    .padding(.vertical, 4)
-                }
+        if state.history.isEmpty {
+            ContentUnavailableView("Aucune dictée pour l'instant", systemImage: "waveform",
+                                   description: Text("Vos 100 dernières dictées apparaîtront ici. Elles restent sur ce Mac."))
+        } else {
+            VStack(spacing: 0) {
+                List(state.history) { HistoryRow(item: $0) }
                 HStack {
+                    Text("Gardées sur ce Mac, 100 au maximum.").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clear History", role: .destructive) { state.clearHistory() }
+                    Button("Tout effacer…", role: .destructive) { confirmClear = true }
                 }
-                .padding([.horizontal, .bottom])
+                .padding(12)
+            }
+            .confirmationDialog("Effacer toutes les dictées ?", isPresented: $confirmClear) {
+                Button("Tout effacer", role: .destructive) { state.clearHistory() }
+                Button("Annuler", role: .cancel) {}
+            } message: {
+                Text("Cette action est définitive.")
+            }
+        }
+    }
+}
+
+struct HistoryRow: View {
+    let item: HistoryItem
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.date, format: .dateTime.day().month().hour().minute())
+                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(item.text).textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            Button(copied ? "Copié" : "Copier") {
+                TextInserter.copy(item.text)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            }
+            .fixedSize()
+        }
+        .padding(.vertical, 6)
+        .contextMenu {
+            Button("Copier") { TextInserter.copy(item.text) }
+            if item.cleaned != nil {
+                Button("Copier le texte brut") { TextInserter.copy(item.raw) }
             }
         }
     }

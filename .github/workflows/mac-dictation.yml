@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mac-dictation
@@ -25,6 +26,49 @@ jobs:
 
       - name: Build Murmur.app
         run: ./scripts/build-app.sh
+
+      - name: Launch the app and check it stays open
+        run: |
+          open build/Murmur.app
+          sleep 20
+          pgrep -x Murmur
+          mkdir -p shots
+          screencapture -x shots/bureau.png || true
+          pkill -x Murmur
+
+      - name: Record a French test sentence
+        run: |
+          say -v '?' | grep fr_
+          VOICE=$(say -v '?' | grep fr_FR | head -1 | sed -E 's/ +fr_FR.*//')
+          say -v "$VOICE" -o "$RUNNER_TEMP/phrase.wav" --data-format=LEI16@16000 \
+            "La réunion de mercredi est confirmée avec les locataires."
+
+      - name: Tests (real transcription, screens drawn to PNG)
+        run: swift test
+        env:
+          MURMUR_SPEECH: ${{ runner.temp }}/phrase.wav
+          MURMUR_SNAPSHOTS: ${{ github.workspace }}/mac-dictation/shots
+
+      - name: Transcribe again with the network cut
+        run: >
+          sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip))'
+          swift test --skip-build --disable-sandbox --filter transcribesFrenchSpeech
+        env:
+          MURMUR_SPEECH: ${{ runner.temp }}/phrase.wav
+
+      - name: Print screens (temporary)
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 900 "$f" --out /tmp/s.jpg >/dev/null
+            echo "SHOT $(basename "$f") $(base64 -i /tmp/s.jpg | tr -d '\n')"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Murmur-ecrans
+          path: mac-dictation/shots
 
       - name: Zip the app
         run: ditto -c -k --keepParent build/Murmur.app build/Murmur.zip

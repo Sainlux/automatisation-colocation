@@ -2,7 +2,7 @@ import Foundation
 import WhisperKit
 
 /// Wraps WhisperKit. Models are downloaded once (from Hugging Face) into
-/// ~/Library/Application Support/Murmur/models and run fully offline afterwards.
+/// ~/Library/Application Support/Murmur/models and reused from disk afterwards.
 actor Transcriber {
     private var pipe: WhisperKit?
     private(set) var loadedModel: String?
@@ -14,24 +14,43 @@ actor Transcriber {
         return dir
     }
 
-    var isReady: Bool { pipe != nil }
-
-    func load(model: String) async throws {
+    /// - Parameter onProgress: download progress, 0…1. Not called when the model is already on disk.
+    func load(model: String, onProgress: @escaping @Sendable (Double) -> Void) async throws {
         if loadedModel == model, pipe != nil { return }
         pipe = nil
+        loadedModel = nil
+
+        // A model that loaded once is reopened from its folder, without asking the network.
+        let folderKey = "modelFolder.\(model)"
+        if let saved = UserDefaults.standard.string(forKey: folderKey),
+           FileManager.default.fileExists(atPath: saved),
+           let ready = try? await open(model: model, folder: saved) {
+            pipe = ready
+            loadedModel = model
+            return
+        }
+
+        let folder = try await WhisperKit.download(variant: model, downloadBase: Self.modelsDirectory,
+                                                   progressCallback: { onProgress($0.fractionCompleted) })
+        pipe = try await open(model: model, folder: folder.path)
+        loadedModel = model
+        UserDefaults.standard.set(folder.path, forKey: folderKey)
+    }
+
+    private func open(model: String, folder: String) async throws -> WhisperKit {
         let config = WhisperKitConfig(model: model, downloadBase: Self.modelsDirectory)
+        config.modelFolder = folder
         config.verbose = false
         config.prewarm = true
         config.load = true
-        config.download = true
-        pipe = try await WhisperKit(config)
-        loadedModel = model
+        config.download = false
+        return try await WhisperKit(config)
     }
 
     func transcribe(_ samples: [Float], language: String?) async throws -> String {
         guard let pipe else {
             throw NSError(domain: "Murmur", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "Speech model is not loaded yet."])
+                          userInfo: [NSLocalizedDescriptionKey: "Le modèle vocal n'est pas encore chargé."])
         }
         var options = DecodingOptions()
         options.task = .transcribe
@@ -49,7 +68,8 @@ actor Transcriber {
     /// Removes Whisper artifacts like "[BLANK_AUDIO]" / "(music)" and collapses whitespace.
     static func tidy(_ text: String) -> String {
         var t = text.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
-        t = t.replacingOccurrences(of: #"\((?i:music|silence|applause|inaudible)\)"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\((?i:music|silence|applause|inaudible|musique|applaudissements)\)"#,
+                                   with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }

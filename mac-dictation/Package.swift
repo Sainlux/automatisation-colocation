@@ -16,5 +16,6 @@ let package = Package(
             ],
             path: "Sources/Murmur"
         ),
+        .testTarget(name: "MurmurTests", dependencies: ["Murmur"]),
     ]
 )

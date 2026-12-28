@@ -16,6 +16,7 @@ enum Pref {
     static let autoPaste = "autoPaste"
     static let restoreClipboard = "restoreClipboard"
     static let playSounds = "playSounds"
+    static let welcomed = "welcomed"
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
@@ -36,6 +37,10 @@ enum Pref {
     }
 
     static var d: UserDefaults { .standard }
+
+    static var currentHotkey: HotkeyPreset {
+        HotkeyPreset(rawValue: d.string(forKey: hotkey) ?? "") ?? .optionSpace
+    }
 }
 
 enum WhisperModel: String, CaseIterable, Identifiable {
@@ -46,23 +51,23 @@ enum WhisperModel: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .base: "Base — fastest (~150 MB)"
-        case .small: "Small — balanced (~500 MB)"
-        case .turbo: "Large v3 Turbo — best quality (~1.6 GB)"
+        case .base: "Rapide (150 Mo environ)"
+        case .small: "Équilibrée (500 Mo environ)"
+        case .turbo: "La meilleure (1,6 Go environ)"
         }
     }
 }
 
 let languages: [(code: String, name: String)] = [
-    ("auto", "Auto-detect"), ("en", "English"), ("fr", "French"), ("es", "Spanish"),
-    ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),
-    ("ar", "Arabic"), ("ja", "Japanese"), ("zh", "Chinese"),
+    ("auto", "Détection automatique"), ("fr", "Français"), ("en", "Anglais"), ("es", "Espagnol"),
+    ("de", "Allemand"), ("it", "Italien"), ("pt", "Portugais"), ("nl", "Néerlandais"),
+    ("ar", "Arabe"), ("ja", "Japonais"), ("zh", "Chinois"),
 ]
 
 enum RecordMode: String, CaseIterable, Identifiable {
     case hold, toggle
     var id: String { rawValue }
-    var label: String { self == .hold ? "Hold to talk" : "Press to start / press to stop" }
+    var label: String { self == .hold ? "Maintenir pour parler" : "Appuyer pour démarrer et arrêter" }
 }
 
 enum HotkeyPreset: String, CaseIterable, Identifiable {
@@ -71,10 +76,10 @@ enum HotkeyPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .optionSpace: "⌥ Space"
-        case .controlOptionSpace: "⌃⌥ Space"
-        case .commandShiftSpace: "⇧⌘ Space"
-        case .controlSpace: "⌃ Space"
+        case .optionSpace: "⌥ Espace"
+        case .controlOptionSpace: "⌃⌥ Espace"
+        case .commandShiftSpace: "⇧⌘ Espace"
+        case .controlSpace: "⌃ Espace"
         case .f5: "F5"
         }
     }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A sound wave whose tallest bar is a text cursor: voice in, text out. -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#0A64D6"/>
+  <g stroke="#FFFFFF" stroke-width="56" stroke-linecap="round" fill="none">
+    <path d="M252 472v80M372 392v240M652 392v240M772 472v80"/>
+    <path d="M512 312v400M440 284q72 0 72 56q0-56 72-56M440 740q72 0 72-56q0 56 72 56"/>
+  </g>
+</svg>

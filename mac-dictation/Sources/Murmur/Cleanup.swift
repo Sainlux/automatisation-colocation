@@ -11,9 +11,9 @@ enum CleanupProvider: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .off: "Off (raw transcript)"
-        case .apple: "Apple Intelligence (on-device)"
-        case .localLLM: "Local LLM server (Ollama / LM Studio)"
+        case .off: "Rien (texte brut)"
+        case .apple: "Apple Intelligence"
+        case .localLLM: "Serveur local (Ollama, LM Studio)"
         }
     }
 }
@@ -24,11 +24,11 @@ enum CleanupStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .clean: "Clean — remove fillers, fix punctuation"
-        case .polished: "Polished — clearer wording"
-        case .email: "Email"
-        case .notes: "Bullet notes"
-        case .custom: "Custom prompt"
+        case .clean: "Propre : sans hésitations, bien ponctué"
+        case .polished: "Soigné : formulation plus claire"
+        case .email: "E-mail"
+        case .notes: "Notes à puces"
+        case .custom: "Consigne personnalisée"
         }
     }
 
@@ -117,12 +117,17 @@ enum Cleaner {
         if #available(macOS 26.0, *) {
             switch SystemLanguageModel.default.availability {
             case .available: return nil
-            case .unavailable(let reason): return "Apple Intelligence unavailable: \(reason)"
+            case .unavailable(.appleIntelligenceNotEnabled):
+                return "Activez Apple Intelligence dans Réglages Système."
+            case .unavailable(.modelNotReady):
+                return "Apple Intelligence est encore en cours d'installation sur ce Mac."
+            case .unavailable:
+                return "Ce Mac n'est pas compatible avec Apple Intelligence."
             }
         }
-        return "Apple Intelligence cleanup needs macOS 26 or later."
+        return "Apple Intelligence demande macOS 26 ou plus récent."
         #else
-        return "This build was compiled without the FoundationModels SDK (needs Xcode 26+)."
+        return "Cette version de Murmur a été construite sans Apple Intelligence."
         #endif
     }
 
@@ -135,7 +140,7 @@ enum Cleaner {
             return response.content
         }
         #endif
-        throw CleanupError.unavailable(appleAvailability ?? "Apple Intelligence unavailable.")
+        throw CleanupError.unavailable(appleAvailability ?? "Apple Intelligence n'est pas disponible.")
     }
 
     // MARK: OpenAI-compatible local server (Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1)
@@ -144,7 +149,7 @@ enum Cleaner {
                                         baseURL: String, model: String) async throws -> String {
         let trimmed = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         guard let url = URL(string: trimmed + "/chat/completions") else {
-            throw CleanupError.unavailable("Invalid server URL: \(baseURL)")
+            throw CleanupError.unavailable("Adresse de serveur incorrecte : \(baseURL)")
         }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "POST"
@@ -163,14 +168,14 @@ enum Cleaner {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let msg = String(data: data, encoding: .utf8) ?? ""
-            throw CleanupError.badResponse("LLM server error: \(msg.prefix(200))")
+            throw CleanupError.badResponse("Erreur du serveur : \(msg.prefix(200))")
         }
         guard
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let choices = json["choices"] as? [[String: Any]],
             let message = choices.first?["message"] as? [String: Any],
             var content = message["content"] as? String
-        else { throw CleanupError.badResponse("Unexpected response from LLM server.") }
+        else { throw CleanupError.badResponse("Réponse inattendue du serveur.") }
 
         // Strip reasoning blocks emitted by "thinking" models (e.g. Qwen3, DeepSeek-R1).
         content = content.replacingOccurrences(of: #"(?s)<think>.*?</think>"#, with: "", options: .regularExpression)

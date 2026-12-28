@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 /// Orchestrates: hotkey → record → transcribe → (cleanup) → paste.
@@ -13,24 +14,40 @@ final class AppState: ObservableObject {
         case error(String)
     }
 
+    enum MicAccess { case notAsked, granted, denied }
+
+    static let silence = [Float](repeating: 0, count: 26)
+
     @Published var phase: Phase = .loadingModel
-    @Published var level: Float = 0
-    @Published var history: [HistoryItem] = HistoryStore.load()
-    @Published var micAllowed = true
-    @Published var statusMessage = "Loading speech model…"
+    @Published var levels = AppState.silence
+    @Published var recordingStartedAt = Date()
+    @Published var history: [HistoryItem] = []
+    @Published var micAccess: MicAccess = .notAsked
+    @Published var canPaste = false
+    @Published var modelReady = false
+    /// 0…1 while the speech model downloads, nil when it is only being opened.
+    @Published var downloadProgress: Double?
+    @Published var hotkeyTaken = false
+    /// What was dictated while the welcome window was in front (shown there instead of pasted).
+    @Published var trialText = ""
 
     private let recorder = AudioRecorder()
     private let transcriber = Transcriber()
     private var hud: HUDController!
-    private var recordingStartedAt = Date()
+    private var welcome: WelcomeController!
     private var workTask: Task<Void, Never>?
 
-    init() {
+    /// - Parameter live: false builds an inert state for previews and tests.
+    init(live: Bool = true) {
         Pref.registerDefaults()
+        guard live else { return }
+
+        history = HistoryStore.load()
         hud = HUDController(state: self)
+        welcome = WelcomeController(state: self)
 
         recorder.onLevel = { [weak self] value in
-            Task { @MainActor in self?.level = value }
+            Task { @MainActor in self?.push(level: value) }
         }
         // Hotkey callbacks are always delivered on the main thread.
         HotkeyManager.shared.onPress = { [weak self] in
@@ -40,33 +57,74 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated { self?.hotkeyReleased() }
         }
         reloadHotkey()
+        refreshPermissions()
 
         Task {
-            micAllowed = await AudioRecorder.requestPermission()
-            if !TextInserter.hasAccessibility { TextInserter.requestAccessibility() }
+            // First launch: explain each permission before macOS asks for it.
+            if !Pref.d.bool(forKey: Pref.welcomed) { welcome.show() }
             await loadModel()
         }
     }
 
-    // MARK: Settings hooks
+    // MARK: Setup
 
     func reloadHotkey() {
-        let preset = HotkeyPreset(rawValue: Pref.d.string(forKey: Pref.hotkey) ?? "") ?? .optionSpace
-        HotkeyManager.shared.register(preset)
+        hotkeyTaken = !HotkeyManager.shared.register(Pref.currentHotkey)
+    }
+
+    func showWelcome() { welcome.show() }
+
+    func finishWelcome() {
+        Pref.d.set(true, forKey: Pref.welcomed)
+        welcome.close()
+    }
+
+    func refreshPermissions() {
+        let mic: MicAccess = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: .granted
+        case .notDetermined: .notAsked
+        default: .denied
+        }
+        if mic != micAccess { micAccess = mic }
+        if TextInserter.hasAccessibility != canPaste { canPaste = TextInserter.hasAccessibility }
+    }
+
+    /// Shows the macOS prompt the first time; after a refusal only System Settings can change it.
+    func requestMicrophone() {
+        if micAccess == .denied {
+            SystemSettings.open(.microphone)
+        } else {
+            Task {
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                refreshPermissions()
+            }
+        }
+    }
+
+    func requestPasting() {
+        TextInserter.requestAccessibility()
+        SystemSettings.open(.accessibility)
     }
 
     func loadModel() async {
         let model = Pref.d.string(forKey: Pref.whisperModel) ?? WhisperModel.turbo.rawValue
         phase = .loadingModel
-        statusMessage = "Loading speech model (first run downloads it)…"
+        modelReady = false
+        downloadProgress = nil
         do {
-            try await transcriber.load(model: model)
+            try await transcriber.load(model: model) { [weak self] value in
+                Task { @MainActor in
+                    guard let self, self.phase == .loadingModel else { return }
+                    self.downloadProgress = value < 1 ? value : nil
+                }
+            }
+            modelReady = true
             phase = .idle
-            statusMessage = "Ready"
         } catch {
-            phase = .error("Model failed to load: \(error.localizedDescription)")
-            statusMessage = "Model failed to load"
+            NSLog("Murmur model error: \(error)")
+            phase = .error("Le modèle vocal n'a pas pu être chargé. Vérifiez la connexion internet, puis réessayez.")
         }
+        downloadProgress = nil
     }
 
     // MARK: Hotkey handling
@@ -77,12 +135,17 @@ final class AppState: ObservableObject {
 
     private func hotkeyPressed() {
         switch phase {
-        case .idle, .error:
+        case .idle:
             startRecording()
+        case .error where modelReady:
+            startRecording()
+        case .error:
+            hud.flash("Modèle vocal absent : nouvel essai en cours")
+            Task { await loadModel() }
         case .recording:
             if mode == .toggle { stopRecording() }
         case .loadingModel:
-            hud.flash("Speech model still loading…")
+            hud.flash("Le modèle vocal n'est pas encore prêt")
         case .transcribing, .cleaning:
             break
         }
@@ -106,33 +169,43 @@ final class AppState: ObservableObject {
 
     // MARK: Pipeline
 
+    private func push(level: Float) {
+        guard phase == .recording else { return }
+        levels = levels.dropFirst() + [level]
+    }
+
     private func startRecording() {
-        guard micAllowed else {
-            phase = .error("Microphone access denied. Enable it in System Settings › Privacy & Security › Microphone.")
-            hud.flash("Microphone access denied")
-            return
+        refreshPermissions()
+        switch micAccess {
+        case .granted: break
+        case .notAsked: requestMicrophone(); return
+        case .denied: hud.flash("Micro bloqué : autorisez Murmur dans Réglages Système"); return
         }
         do {
             try recorder.start()
+            levels = Self.silence
             recordingStartedAt = Date()
             phase = .recording
             playSound("Tink")
             hud.show()
         } catch {
-            phase = .error(error.localizedDescription)
-            hud.flash("Could not start microphone")
+            NSLog("Murmur microphone error: \(error)")
+            hud.flash("Aucun micro disponible")
         }
     }
 
     private func stopRecording() {
         let samples = recorder.stop()
-        level = 0
         playSound("Pop")
 
         let seconds = Double(samples.count) / AudioRecorder.sampleRate
         guard seconds >= 0.4 else {
             phase = .idle
-            hud.hide()
+            if mode == .hold {
+                hud.flash("Gardez le raccourci enfoncé pendant que vous parlez", .info)
+            } else {
+                hud.hide()
+            }
             return
         }
 
@@ -143,48 +216,64 @@ final class AppState: ObservableObject {
     private func process(_ samples: [Float]) async {
         let d = Pref.d
         let lang = d.string(forKey: Pref.language) ?? "auto"
+        let raw: String
         do {
-            let raw = try await transcriber.transcribe(samples, language: lang == "auto" ? nil : lang)
-            guard !Task.isCancelled else { return }
-            guard !raw.isEmpty else {
-                phase = .idle
-                hud.flash("No speech detected")
-                return
-            }
-
-            var cleaned: String?
-            let provider = CleanupProvider(rawValue: d.string(forKey: Pref.cleanupProvider) ?? "") ?? .off
-            if provider != .off {
-                phase = .cleaning
-                do {
-                    cleaned = try await Cleaner.clean(
-                        raw, provider: provider,
-                        style: CleanupStyle(rawValue: d.string(forKey: Pref.cleanupStyle) ?? "") ?? .clean,
-                        customPrompt: d.string(forKey: Pref.customPrompt) ?? "",
-                        vocabulary: d.string(forKey: Pref.vocabulary) ?? "",
-                        serverURL: d.string(forKey: Pref.serverURL) ?? "",
-                        serverModel: d.string(forKey: Pref.serverModel) ?? "")
-                } catch {
-                    // Never lose the dictation: fall back to the raw transcript.
-                    hud.flash("Cleanup failed — pasted raw text")
-                    NSLog("Murmur cleanup error: \(error.localizedDescription)")
-                }
-            }
-            guard !Task.isCancelled else { return }
-
-            let item = HistoryItem(raw: raw, cleaned: cleaned)
-            history.insert(item, at: 0)
-            if history.count > HistoryStore.limit { history.removeLast(history.count - HistoryStore.limit) }
-            HistoryStore.save(history)
-
-            let pasted = TextInserter.insert(item.text,
-                                             autoPaste: d.bool(forKey: Pref.autoPaste),
-                                             restoreClipboard: d.bool(forKey: Pref.restoreClipboard))
-            phase = .idle
-            if pasted { hud.hide() } else { hud.flash("Copied to clipboard — press ⌘V") }
+            raw = try await transcriber.transcribe(samples, language: lang == "auto" ? nil : lang)
         } catch {
-            phase = .error(error.localizedDescription)
-            hud.flash("Transcription failed")
+            guard !Task.isCancelled else { return }
+            NSLog("Murmur transcription error: \(error)")
+            phase = .idle
+            hud.flash("La transcription a échoué, réessayez")
+            return
+        }
+        guard !Task.isCancelled else { return }
+        guard !raw.isEmpty else {
+            phase = .idle
+            hud.flash("Je n'ai rien entendu")
+            return
+        }
+
+        var cleaned: String?
+        var cleanupFailed = false
+        let provider = CleanupProvider(rawValue: d.string(forKey: Pref.cleanupProvider) ?? "") ?? .off
+        if provider != .off {
+            phase = .cleaning
+            do {
+                cleaned = try await Cleaner.clean(
+                    raw, provider: provider,
+                    style: CleanupStyle(rawValue: d.string(forKey: Pref.cleanupStyle) ?? "") ?? .clean,
+                    customPrompt: d.string(forKey: Pref.customPrompt) ?? "",
+                    vocabulary: d.string(forKey: Pref.vocabulary) ?? "",
+                    serverURL: d.string(forKey: Pref.serverURL) ?? "",
+                    serverModel: d.string(forKey: Pref.serverModel) ?? "")
+            } catch {
+                // Never lose the dictation: fall back to the raw transcript.
+                cleanupFailed = true
+                NSLog("Murmur cleanup error: \(error)")
+            }
+        }
+        guard !Task.isCancelled else { return }
+
+        let item = HistoryItem(raw: raw, cleaned: cleaned)
+        history = Array(([item] + history).prefix(HistoryStore.limit))
+        HistoryStore.save(history)
+        phase = .idle
+
+        if welcome.isInFront {
+            trialText = item.text
+            if cleanupFailed { hud.flash("Nettoyage impossible : texte brut affiché") } else { hud.hide() }
+            return
+        }
+
+        let pasted = TextInserter.insert(item.text,
+                                         autoPaste: d.bool(forKey: Pref.autoPaste),
+                                         restoreClipboard: d.bool(forKey: Pref.restoreClipboard))
+        // The pasted text is its own confirmation; only the unexpected gets a message.
+        switch (pasted, cleanupFailed) {
+        case (true, false): hud.hide()
+        case (true, true): hud.flash("Nettoyage impossible : texte brut collé")
+        case (false, false): hud.flash("Texte copié : collez-le avec ⌘V", .info)
+        case (false, true): hud.flash("Nettoyage impossible : texte brut copié, collez avec ⌘V")
         }
     }
 
@@ -198,6 +287,15 @@ final class AppState: ObservableObject {
         NSSound(named: NSSound.Name(name))?.play()
     }
 
+    // MARK: Wording shared by the menu, the settings and the welcome window
+
+    var modelStatus: String {
+        if modelReady { return "Installé sur ce Mac" }
+        if case .error(let message) = phase { return message }
+        if let p = downloadProgress { return "Téléchargement : \(Int(p * 100)) %" }
+        return "Préparation…"
+    }
+
     var menuBarIcon: String {
         switch phase {
         case .recording: "record.circle.fill"
@@ -205,6 +303,17 @@ final class AppState: ObservableObject {
         case .loadingModel: "arrow.down.circle"
         case .error: "exclamationmark.circle"
         case .idle: "waveform"
+        }
+    }
+}
+
+enum SystemSettings: String {
+    case microphone = "Privacy_Microphone"
+    case accessibility = "Privacy_Accessibility"
+
+    static func open(_ pane: SystemSettings) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane.rawValue)") {
+            NSWorkspace.shared.open(url)
         }
     }
 }
