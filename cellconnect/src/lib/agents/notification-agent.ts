@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import type { Store } from "@/lib/db/store";
 import { UniqueViolationError, type Filter, type NewRow } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
@@ -35,7 +36,7 @@ export interface NotifyResult {
   deliveries: NotificationDelivery[];
 }
 
-export async function notify(store: Store, input: NotifyInput, emailSender: ChannelSender, now = new Date()): Promise<NotifyResult> {
+export async function notify(store: Store, input: NotifyInput, emailSender: ChannelSender, now = serverNow()): Promise<NotifyResult> {
   const [existing] = await store.select("notifications", { where: [["dedupe_key", "eq", input.dedupeKey]] });
   if (existing) {
     const deliveries = await store.select("notification_deliveries", { where: [["notification_id", "eq", existing.id]] });
@@ -273,7 +274,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
  * Chaque ligne est prise atomiquement : deux passages simultanés n'envoient
  * jamais deux fois le même message.
  */
-export async function processPendingDeliveries(store: Store, sender: ChannelSender, now = new Date()) {
+export async function processPendingDeliveries(store: Store, sender: ChannelSender, now = serverNow()) {
   const due = await store.select("notification_deliveries", {
     where: [
       ["status", "eq", "pending"],

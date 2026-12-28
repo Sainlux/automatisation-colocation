@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import "server-only";
 import type { Store } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
@@ -67,7 +68,7 @@ export interface TickOptions {
   clock?: () => number;
 }
 
-export async function tick(store: Store, mailer: ChannelSender, now = new Date(), opts: TickOptions = {}): Promise<TickReport> {
+export async function tick(store: Store, mailer: ChannelSender, now = serverNow(), opts: TickOptions = {}): Promise<TickReport> {
   const report: TickReport = {
     extractions: 0,
     reminders: 0,
@@ -261,7 +262,7 @@ async function renewWatches(store: Store, now: Date) {
  * Importe les événements d'une connexion puis vérifie les conflits (webhook ou
  * synchronisation) — uniquement pour les événements créés ou modifiés.
  */
-export async function syncConnection(store: Store, mailer: ChannelSender, c: CalendarConnection, now = new Date()) {
+export async function syncConnection(store: Store, mailer: ChannelSender, c: CalendarConnection, now = serverNow()) {
   const { isConfigured } = await import("@/lib/integrations");
   if (!isConfigured(c) || (c.provider !== "google" && c.provider !== "outlook")) return { imported: 0, seen: 0, changedEventIds: [] as string[] };
   const provider = c.provider === "google" ? await import("@/lib/integrations/google-calendar") : await import("@/lib/integrations/outlook-calendar");
@@ -271,7 +272,7 @@ export async function syncConnection(store: Store, mailer: ChannelSender, c: Cal
 }
 
 /** Synchronisation de secours (« pull ») des calendriers connectés. */
-export async function pullAllConnections(store: Store, mailer: ChannelSender, userId?: string, now = new Date()) {
+export async function pullAllConnections(store: Store, mailer: ChannelSender, userId?: string, now = serverNow()) {
   const conns = await store.select("calendar_connections", {
     where: userId ? [["user_id", "eq", userId], ["status", "eq", "active"], ["provider", "in", ["google", "outlook"]]] : [["status", "eq", "active"], ["provider", "in", ["google", "outlook"]]],
   });

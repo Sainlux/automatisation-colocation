@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import type { Store } from "@/lib/db/store";
 import type { CalendarConnection, CalendarSyncRecord, EventSource } from "@/lib/types";
 
@@ -40,7 +41,7 @@ export interface ImportResult {
  * l'utilisateur, uniquement pour la détection de conflits. Renvoie
  * l'identifiant de l'événement créé ou modifié, ou null si rien n'a changé.
  */
-export async function importExternalEvent(store: Store, c: CalendarConnection, x: ExternalEvent, source: EventSource, now = new Date()): Promise<ImportResult | null> {
+export async function importExternalEvent(store: Store, c: CalendarConnection, x: ExternalEvent, source: EventSource, now = serverNow()): Promise<ImportResult | null> {
   const nowIso = now.toISOString();
   const [rec] = await store.select("calendar_sync_records", { where: [["connection_id", "eq", c.id], ["external_id", "eq", x.externalId]] });
   const fields = {

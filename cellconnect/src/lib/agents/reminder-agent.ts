@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import type { Store } from "@/lib/db/store";
 import { UniqueViolationError, type NewRow } from "@/lib/db/store";
 import type { ChannelSender } from "@/lib/channels/email";
@@ -183,7 +184,7 @@ export async function rescheduleUserReminders(store: Store, userId: string, offs
 }
 
 /** Envoie les rappels arrivés à échéance (worker / cron). */
-export async function processDueReminders(store: Store, sender: ChannelSender, now = new Date()) {
+export async function processDueReminders(store: Store, sender: ChannelSender, now = serverNow()) {
   const due = await store.select("reminders", {
     where: [
       ["status", "eq", "scheduled"],

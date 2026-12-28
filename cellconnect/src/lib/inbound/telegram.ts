@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import "server-only";
 import { createHmac } from "node:crypto";
 import type { Store } from "@/lib/db/store";
@@ -28,17 +29,17 @@ function linkMac(payload: string) {
 }
 
 /** Code de liaison (≤ 64 caractères [0-9a-f], format exigé par le paramètre start de Telegram). */
-export function linkCode(userId: string, now = new Date()): string {
+export function linkCode(userId: string, now = serverNow()): string {
   const payload = userId.replace(/-/g, "").toLowerCase() + Math.floor(now.getTime() / 1000 + LINK_TTL_SECONDS).toString(16).padStart(8, "0");
   return payload + linkMac(payload);
 }
 
-export function linkUrl(userId: string, now = new Date()): string | null {
+export function linkUrl(userId: string, now = serverNow()): string | null {
   if (!env.inbound.telegram.configured) return null;
   return `https://t.me/${env.inbound.telegram.botUsername}?start=${linkCode(userId, now)}`;
 }
 
-export function userFromLinkCode(code: string, now = new Date()): string | null {
+export function userFromLinkCode(code: string, now = serverNow()): string | null {
   const m = /^([0-9a-f]{32})([0-9a-f]{8})([0-9a-f]{16})$/.exec(code.trim().toLowerCase());
   if (!m || !safeEqual(m[3], linkMac(m[1] + m[2]))) return null;
   if (parseInt(m[2], 16) * 1000 < now.getTime()) return null;
@@ -103,7 +104,7 @@ const HELP =
 export type TelegramResult = { followUp?: () => Promise<void> };
 
 /** Traite une mise à jour Telegram. La suite (analyse + réponse) est renvoyée dans followUp pour s'exécuter après la réponse HTTP. */
-export async function handleTelegramUpdate(store: Store, mailer: ChannelSender, update: TgUpdate, now = new Date()): Promise<TelegramResult> {
+export async function handleTelegramUpdate(store: Store, mailer: ChannelSender, update: TgUpdate, now = serverNow()): Promise<TelegramResult> {
   const msg = update.message;
   if (!msg || msg.chat.type !== "private") return {};
   const chatId = String(msg.chat.id);

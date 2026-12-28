@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import { DateTime } from "luxon";
 import { RRule, rrulestr, Weekday } from "rrule";
 import { env } from "@/lib/env";
@@ -113,7 +114,7 @@ interface GraphEvent {
 
 const utc = (s: string) => new Date(/Z|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`).toISOString();
 
-export async function pullEvents(store: Store, c: CalendarConnection, now = new Date()) {
+export async function pullEvents(store: Store, c: CalendarConnection, now = serverNow()) {
   const q = new URLSearchParams({
     startDateTime: now.toISOString(),
     endDateTime: new Date(now.getTime() + 60 * 86400000).toISOString(),

@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import type { Ctx } from "@/lib/context";
 import { audit } from "@/lib/audit";
 import { badRequest, forbidden, notFound } from "@/lib/errors";
@@ -340,7 +341,7 @@ async function findByToken(store: Ctx["store"], token: string, now: Date) {
 }
 
 /** Informations PUBLIQUES minimales affichées sur la page du lien (sans compte). */
-export async function previewInvitation(store: Ctx["store"], token: string, now = new Date()) {
+export async function previewInvitation(store: Ctx["store"], token: string, now = serverNow()) {
   const { inv, expired } = await findByToken(store, token, now);
   const org = await store.get("organizations", inv.organization_id);
   const inviter = await store.get("profiles", inv.invited_by);

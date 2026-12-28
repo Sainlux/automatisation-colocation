@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import { z } from "zod";
 import { api, body } from "@/lib/http/api";
 import { getStore } from "@/lib/db";
@@ -18,7 +19,7 @@ export const POST = api(
     const store = getStore();
     const profile = await store.get("profiles", user.id);
     const r = await acceptInvitationToken(
-      { store, userId: user.id, email: user.email, mailer: smtpSender, now: () => new Date(), timezone: profile?.timezone ?? "Europe/Zurich" },
+      { store, userId: user.id, email: user.email, mailer: smtpSender, now: serverNow, timezone: profile?.timezone ?? "Europe/Zurich" },
       params.token,
       response,
     );

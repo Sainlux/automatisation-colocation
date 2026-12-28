@@ -1,3 +1,4 @@
+import { serverNow } from "@/lib/clock";
 import { env } from "@/lib/env";
 import type { Store } from "@/lib/db/store";
 import type { CalendarConnection, EventRow } from "@/lib/types";
@@ -85,7 +86,7 @@ interface GoogleEvent {
   recurringEventId?: string;
 }
 
-export async function pullEvents(store: Store, c: CalendarConnection, now = new Date()) {
+export async function pullEvents(store: Store, c: CalendarConnection, now = serverNow()) {
   const params = new URLSearchParams({
     timeMin: now.toISOString(),
     timeMax: new Date(now.getTime() + 60 * 86400000).toISOString(),
