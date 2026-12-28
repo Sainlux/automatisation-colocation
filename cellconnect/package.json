@@ -15,7 +15,8 @@
     "verify": "npm run check && npm run build && npm run test:e2e",
     "test:supabase": "vitest run --config vitest.integration.config.mts",
     "vapid": "node scripts/vapid.mjs",
-    "telegram:webhook": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/telegram-webhook.ts"
+    "telegram:webhook": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/telegram-webhook.ts",
+    "build:webpack": "next build --webpack"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.22",
